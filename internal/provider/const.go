@@ -20,6 +20,8 @@ const (
 	categoryDescription                  = "The category of the item."
 	itemTitleDescription                 = "The title of the item."
 	urlDescription                       = "The primary URL for the item."
+	urlAutofillBehaviorDescription       = "When 1Password fills this item on the primary URL's website: anywhere on the website, subdomains included; only on the URL's exact host and port; or never. Setting a value other than `anywhere_on_website` is only supported with service account or desktop app authentication, not with 1Password Connect."
+	urlAutofillBehaviorReadDescription   = "When 1Password fills this item on the primary URL's website: anywhere on the website, subdomains included; only on the URL's exact host and port; or never. Always `anywhere_on_website` when read through 1Password Connect, whose API doesn't include it."
 	createdAtDescription                 = "The date and time the item was created in 1Password, as an RFC 3339 timestamp in UTC."
 	updatedAtDescription                 = "The date and time the item was last changed in 1Password, as an RFC 3339 timestamp in UTC. This is the item's own modification time, so it also moves when the item is changed outside Terraform."
 	tagsDescription                      = "An array of strings of the tags assigned to the item."
@@ -87,6 +89,12 @@ var (
 		strings.ToLower(string(model.SSHKey)),
 		strings.ToLower(string(model.APICredential)),
 	)
+
+	autofillBehaviors = []string{
+		strings.ToLower(string(model.AutofillBehaviorAnywhereOnWebsite)),
+		strings.ToLower(string(model.AutofillBehaviorExactDomain)),
+		strings.ToLower(string(model.AutofillBehaviorNever)),
+	}
 
 	fieldPurposes = []string{
 		string(model.FieldPurposeUsername),

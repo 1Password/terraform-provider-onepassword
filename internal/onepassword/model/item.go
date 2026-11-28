@@ -16,6 +16,7 @@ type CharacterSet string
 type ItemCategory string
 type ItemFieldPurpose string
 type ItemFieldType string
+type AutofillBehavior string
 
 const (
 	CharacterSetDigits  CharacterSet = "DIGITS"
@@ -41,6 +42,10 @@ const (
 	FieldTypeOTP       ItemFieldType = "OTP"
 	FieldTypeString    ItemFieldType = "STRING"
 	FieldTypeURL       ItemFieldType = "URL"
+
+	AutofillBehaviorAnywhereOnWebsite AutofillBehavior = "ANYWHERE_ON_WEBSITE"
+	AutofillBehaviorExactDomain       AutofillBehavior = "EXACT_DOMAIN"
+	AutofillBehaviorNever             AutofillBehavior = "NEVER"
 )
 
 type Item struct {
@@ -81,9 +86,10 @@ type GeneratorRecipe struct {
 }
 
 type ItemURL struct {
-	URL     string
-	Label   string
-	Primary bool
+	URL              string
+	Label            string
+	Primary          bool
+	AutofillBehavior AutofillBehavior
 }
 
 // FromSDKItemToModel creates a new Item from an SDK item
@@ -171,6 +177,12 @@ func (i *Item) FromModelItemToConnect() (*connect.Item, error) {
 		return nil, err
 	}
 
+	for _, u := range i.URLs {
+		if u.AutofillBehavior != "" && u.AutofillBehavior != AutofillBehaviorAnywhereOnWebsite {
+			return nil, fmt.Errorf("setting a URL's autofill behavior is only supported when using service account or desktop app authentication; it is not available with 1Password Connect")
+		}
+	}
+
 	return &connect.Item{
 		ID:       i.ID,
 		Title:    i.Title,
@@ -192,9 +204,10 @@ func fromSDKURLs(websites []sdk.Website) []ItemURL {
 	urls := make([]ItemURL, 0, len(websites))
 	for idx, w := range websites {
 		urls = append(urls, ItemURL{
-			URL:     w.URL,
-			Label:   w.Label,
-			Primary: idx == 0,
+			URL:              w.URL,
+			Label:            w.Label,
+			Primary:          idx == 0,
+			AutofillBehavior: fromSDKAutofillBehavior(w.AutofillBehavior),
 		})
 	}
 	return urls
@@ -362,12 +375,41 @@ func toSDKWebsites(urls []ItemURL) []sdk.Website {
 	for _, url := range urls {
 		if url.URL != "" {
 			websites = append(websites, sdk.Website{
-				URL:   url.URL,
-				Label: url.Label,
+				URL:              url.URL,
+				Label:            url.Label,
+				AutofillBehavior: toSDKAutofillBehavior(url.AutofillBehavior),
 			})
 		}
 	}
 	return websites
+}
+
+// An unset behavior stays unset both ways: 1Password applies its default,
+// AnywhereOnWebsite.
+func fromSDKAutofillBehavior(behavior sdk.AutofillBehavior) AutofillBehavior {
+	switch behavior {
+	case sdk.AutofillBehaviorAnywhereOnWebsite:
+		return AutofillBehaviorAnywhereOnWebsite
+	case sdk.AutofillBehaviorExactDomain:
+		return AutofillBehaviorExactDomain
+	case sdk.AutofillBehaviorNever:
+		return AutofillBehaviorNever
+	default:
+		return ""
+	}
+}
+
+func toSDKAutofillBehavior(behavior AutofillBehavior) sdk.AutofillBehavior {
+	switch behavior {
+	case AutofillBehaviorAnywhereOnWebsite:
+		return sdk.AutofillBehaviorAnywhereOnWebsite
+	case AutofillBehaviorExactDomain:
+		return sdk.AutofillBehaviorExactDomain
+	case AutofillBehaviorNever:
+		return sdk.AutofillBehaviorNever
+	default:
+		return ""
+	}
 }
 
 func generatePassword(recipe *GeneratorRecipe) (string, error) {
@@ -414,6 +456,7 @@ func buildSectionMap(item *sdk.Item) map[string]ItemSection {
 func fromConnectURLs(urls []connect.ItemURL) []ItemURL {
 	modelURLs := make([]ItemURL, 0, len(urls))
 	for _, u := range urls {
+		// The Connect API has no autofill behavior: it stays unset.
 		modelURLs = append(modelURLs, ItemURL{
 			URL:     u.URL,
 			Label:   u.Label,

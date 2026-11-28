@@ -106,6 +106,7 @@ func TestAccItemLoginDatabase(t *testing.T) {
 					resource.TestCheckResourceAttr("data.onepassword_item.test", "username", expectedItem.Fields[0].Value),
 					resource.TestCheckResourceAttr("data.onepassword_item.test", "password", expectedItem.Fields[1].Value),
 					resource.TestCheckResourceAttr("data.onepassword_item.test", "url", expectedItem.URLs[0].URL),
+					resource.TestCheckResourceAttr("data.onepassword_item.test", "url_autofill_behavior", "anywhere_on_website"),
 				),
 			},
 		},
