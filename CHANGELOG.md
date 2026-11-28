@@ -2,7 +2,7 @@
 # Latest
 
 ## Features
-  * A user-friendly description of a new feature. {issue-number}
+  * `onepassword_item` resource sets the autofill behavior of the item's URL with `url_autofill_behavior` (anywhere on the website, only on the exact host, or never); the data source and ephemeral resource read it. Not available with 1Password Connect. {#426}
 
 ## Fixes
  * A user-friendly description of a fix. {issue-number}

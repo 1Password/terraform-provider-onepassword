@@ -2,6 +2,7 @@ package provider
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -42,4 +43,14 @@ func setTimeValue(value time.Time) basetypes.StringValue {
 		return types.StringNull()
 	}
 	return types.StringValue(value.UTC().Format(time.RFC3339))
+}
+
+// autofillBehaviorValue is a URL's autofill behavior as the provider shows it.
+// An unset one is 1Password's default, as it is when read through Connect,
+// whose API has no autofill behavior.
+func autofillBehaviorValue(behavior model.AutofillBehavior) types.String {
+	if behavior == "" {
+		behavior = model.AutofillBehaviorAnywhereOnWebsite
+	}
+	return types.StringValue(strings.ToLower(string(behavior)))
 }
