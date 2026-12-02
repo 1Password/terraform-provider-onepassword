@@ -25,7 +25,7 @@ func TestAccEnvironmentDataSource(t *testing.T) {
 
 	environmentID := os.Getenv("OP_TEST_ENVIRONMENT_ID")
 	if environmentID == "" {
-		t.Skip("OP_TEST_ENVIRONMENT_ID must be set for this test (1Password Environment ID from Developer > View Environments)")
+		t.Skip("OP_TEST_ENVIRONMENT_ID must be set for this test (1Password Environment ID from Developer > View Environments). The Environment must contain at least one concealed secret with a non-empty value.")
 	}
 
 	dataSourceBuilder := tfconfig.CreateConfigBuilder()
@@ -48,9 +48,43 @@ func TestAccEnvironmentDataSource(t *testing.T) {
 					"data.onepassword_environment.test_environment", "secrets.%",
 				),
 				checkDeprecatedEnvironmentAttributes("data.onepassword_environment.test_environment"),
+				checkEnvironmentSecretValuesReturned("data.onepassword_environment.test_environment"),
 			),
 		}},
 	})
+}
+
+// checkEnvironmentSecretValuesReturned requires a concealed secret because only concealed values come back
+// empty if the provider stops passing reveal to ListSecrets.
+func checkEnvironmentSecretValuesReturned(name string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[name]
+		if !ok {
+			return fmt.Errorf("resource %s not found in state", name)
+		}
+		attrs := rs.Primary.Attributes
+
+		concealed := 0
+		for key, secretName := range attrs {
+			index, found := strings.CutSuffix(key, ".name")
+			if !found || !strings.HasPrefix(index, "metadata.") {
+				continue
+			}
+			if attrs[index+".value"] == "" {
+				return fmt.Errorf("%s: secret %q has an empty value in %s.value", name, secretName, index)
+			}
+			if attrs["secrets."+secretName] == "" {
+				return fmt.Errorf("%s: secret %q has an empty value in secrets", name, secretName)
+			}
+			if attrs[index+".concealed"] == "true" {
+				concealed++
+			}
+		}
+		if concealed == 0 {
+			return fmt.Errorf("%s: no concealed secrets returned; the test Environment must contain at least one concealed secret", name)
+		}
+		return nil
+	}
 }
 
 // checkDeprecatedEnvironmentAttributes checks that the deprecated attributes hold the same values as
