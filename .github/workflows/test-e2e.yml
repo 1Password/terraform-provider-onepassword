@@ -26,6 +26,9 @@ concurrency:
           format('e2e-{0}', github.ref) }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   check-external-pr:
     runs-on: ubuntu-latest
