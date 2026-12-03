@@ -12,6 +12,18 @@
 
 ---
 
+[//]: # (START/v3.5.0)
+# v3.5.0
+
+## Features
+  * `onepassword_environment` data source adds `secrets` and `metadata[].concealed`. These replace `variables` and `metadata[].masked`, which continue to work but are deprecated. {#432}
+
+## Fixes
+  * Importing an `onepassword_item` keeps its existing password when it fits the configured `password_recipe`. {#420}
+  * `onepassword-sdk-go` dependency is updated to v0.5.0. {#432}
+
+---
+
 [//]: # (START/v3.4.1)
 # v3.4.1
 

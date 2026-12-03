@@ -2,5 +2,5 @@ package version
 
 var (
 	// ProviderVersion is set during release.
-	ProviderVersion = "3.4.1"
+	ProviderVersion = "3.5.0"
 )
