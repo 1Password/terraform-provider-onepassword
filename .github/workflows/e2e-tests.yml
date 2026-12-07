@@ -97,12 +97,12 @@ jobs:
     name: E2E Tests (Service Account, parallel ${{ matrix.parallel }})
     runs-on: ubuntu-latest
     # Experiment: compare go test parallelism and measure where test time goes.
-    # max-parallel keeps the two runs from competing for the same service account.
+    # max-parallel keeps the runs from competing for the same service account.
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        parallel: ["4", "16"]
+        parallel: ["4", "8", "16"]
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
