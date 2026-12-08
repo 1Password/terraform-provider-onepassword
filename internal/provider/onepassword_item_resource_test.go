@@ -120,7 +120,41 @@ func TestAccItemResourceLogin(t *testing.T) {
 					resource.TestCheckResourceAttr("onepassword_item.test-database", "category", strings.ToLower(string(expectedItem.Category))),
 					resource.TestCheckResourceAttr("onepassword_item.test-database", "username", expectedItem.Fields[0].Value),
 					resource.TestCheckResourceAttr("onepassword_item.test-database", "url", expectedItem.URLs[0].URL),
+					resource.TestCheckResourceAttr("onepassword_item.test-database", "url_autofill_behavior", "anywhere_on_website"),
 					resource.TestCheckResourceAttrSet("onepassword_item.test-database", "password"),
+				),
+			},
+		},
+	})
+}
+
+func TestAccItemResourceLogin_URLAutofillBehavior(t *testing.T) {
+	expectedItem := generateLoginItem()
+	expectedVault := model.Vault{
+		ID:          expectedItem.VaultID,
+		Name:        "VaultName",
+		Description: "This vault will be retrieved for testing",
+	}
+
+	testServer := setupTestServer(expectedItem, expectedVault, t)
+	defer testServer.Close()
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:      testAccProviderConfig(testServer.URL) + testAccLoginAutofillBehaviorResourceConfig(expectedItem, "sometimes"),
+				ExpectError: regexp.MustCompile("Invalid Attribute Value Match"),
+			},
+			{
+				// The test server is 1Password Connect, whose API has no autofill behavior.
+				Config:      testAccProviderConfig(testServer.URL) + testAccLoginAutofillBehaviorResourceConfig(expectedItem, "exact_domain"),
+				ExpectError: regexp.MustCompile("not available with 1Password Connect"),
+			},
+			{
+				Config: testAccProviderConfig(testServer.URL) + testAccLoginAutofillBehaviorResourceConfig(expectedItem, "anywhere_on_website"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("onepassword_item.test-database", "url_autofill_behavior", "anywhere_on_website"),
 				),
 			},
 		},
@@ -517,6 +551,23 @@ resource "onepassword_item" "test-database" {
   password_recipe {}
   url = "%s"
 }`, expectedItem.VaultID, expectedItem.Title, strings.ToLower(string(expectedItem.Category)), expectedItem.Fields[0].Value, expectedItem.URLs[0].URL)
+}
+
+func testAccLoginAutofillBehaviorResourceConfig(expectedItem *model.Item, behavior string) string {
+	return fmt.Sprintf(`
+
+data "onepassword_vault" "acceptance-tests" {
+	uuid = "%s"
+}
+resource "onepassword_item" "test-database" {
+  vault = data.onepassword_vault.acceptance-tests.uuid
+  title = "%s"
+  category = "%s"
+  username = "%s"
+  password_recipe {}
+  url = "%s"
+  url_autofill_behavior = "%s"
+}`, expectedItem.VaultID, expectedItem.Title, strings.ToLower(string(expectedItem.Category)), expectedItem.Fields[0].Value, expectedItem.URLs[0].URL, behavior)
 }
 
 func testAccSecureNoteResourceConfig(expectedItem *model.Item) string {

@@ -289,6 +289,18 @@ func TestFromSDKURLs(t *testing.T) {
 				{URL: "https://example.com", Label: "", Primary: true},
 			},
 		},
+		"should convert autofill behaviors": {
+			input: []sdk.Website{
+				{URL: "https://a.example.com", AutofillBehavior: sdk.AutofillBehaviorAnywhereOnWebsite},
+				{URL: "https://b.example.com", AutofillBehavior: sdk.AutofillBehaviorExactDomain},
+				{URL: "https://c.example.com", AutofillBehavior: sdk.AutofillBehaviorNever},
+			},
+			expected: []ItemURL{
+				{URL: "https://a.example.com", Primary: true, AutofillBehavior: AutofillBehaviorAnywhereOnWebsite},
+				{URL: "https://b.example.com", AutofillBehavior: AutofillBehaviorExactDomain},
+				{URL: "https://c.example.com", AutofillBehavior: AutofillBehaviorNever},
+			},
+		},
 	}
 
 	for description, test := range tests {
@@ -1147,6 +1159,18 @@ func TestToSDKWebsites(t *testing.T) {
 			},
 			expected: []sdk.Website{
 				{URL: "https://example.com", Label: ""},
+			},
+		},
+		"should convert autofill behaviors": {
+			input: []ItemURL{
+				{URL: "https://a.example.com", AutofillBehavior: AutofillBehaviorAnywhereOnWebsite},
+				{URL: "https://b.example.com", AutofillBehavior: AutofillBehaviorExactDomain},
+				{URL: "https://c.example.com", AutofillBehavior: AutofillBehaviorNever},
+			},
+			expected: []sdk.Website{
+				{URL: "https://a.example.com", AutofillBehavior: sdk.AutofillBehaviorAnywhereOnWebsite},
+				{URL: "https://b.example.com", AutofillBehavior: sdk.AutofillBehaviorExactDomain},
+				{URL: "https://c.example.com", AutofillBehavior: sdk.AutofillBehaviorNever},
 			},
 		},
 	}
@@ -2375,6 +2399,37 @@ func TestFromModelItemToConnect(t *testing.T) {
 				Files:    []*connect.File{},
 			},
 			wantErr: false,
+		},
+		"should convert URL with default autofill behavior": {
+			input: &Item{
+				ID:       "item1",
+				VaultID:  "vault1",
+				Category: Login,
+				URLs: []ItemURL{
+					{URL: "https://example.com", Primary: true, AutofillBehavior: AutofillBehaviorAnywhereOnWebsite},
+				},
+			},
+			expected: &connect.Item{
+				ID:       "item1",
+				Vault:    connect.ItemVault{ID: "vault1"},
+				Category: connect.ItemCategory("LOGIN"),
+				URLs:     []connect.ItemURL{{URL: "https://example.com", Primary: true}},
+				Sections: []*connect.ItemSection{},
+				Fields:   []*connect.ItemField{},
+				Files:    []*connect.File{},
+			},
+			wantErr: false,
+		},
+		"should fail on URL with autofill behavior Connect can't set": {
+			input: &Item{
+				ID:       "item1",
+				VaultID:  "vault1",
+				Category: Login,
+				URLs: []ItemURL{
+					{URL: "https://example.com", Primary: true, AutofillBehavior: AutofillBehaviorExactDomain},
+				},
+			},
+			wantErr: true,
 		},
 		"should convert item with sections and fields": {
 			input: &Item{

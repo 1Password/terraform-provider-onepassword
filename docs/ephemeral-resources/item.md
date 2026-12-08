@@ -60,6 +60,7 @@ ephemeral "onepassword_item" "example_by_uuid" {
 - `type` (String) (Only applies to database and API credential categories) The type of database or API Credential.
 - `updated_at` (String) The date and time the item was last changed in 1Password, as an RFC 3339 timestamp in UTC. This is the item's own modification time, so it also moves when the item is changed outside Terraform.
 - `url` (String) The primary URL for the item.
+- `url_autofill_behavior` (String) When 1Password fills this item on the primary URL's website: anywhere on the website, subdomains included; only on the URL's exact host and port; or never. Always `anywhere_on_website` when read through 1Password Connect, whose API doesn't include it. One of ["anywhere_on_website" "exact_domain" "never"]
 - `username` (String) Username for this item.
 - `valid_from` (String) (Only applies to the API credential category) The timestamp from which the API credential is valid.
 

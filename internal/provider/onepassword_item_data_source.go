@@ -35,31 +35,32 @@ type OnePasswordItemDataSource struct {
 
 // OnePasswordItemDataSourceModel describes the data source data model.
 type OnePasswordItemDataSourceModel struct {
-	ID                types.String                              `tfsdk:"id"`
-	Vault             types.String                              `tfsdk:"vault"`
-	UUID              types.String                              `tfsdk:"uuid"`
-	Title             types.String                              `tfsdk:"title"`
-	Category          types.String                              `tfsdk:"category"`
-	URL               types.String                              `tfsdk:"url"`
-	CreatedAt         types.String                              `tfsdk:"created_at"`
-	UpdatedAt         types.String                              `tfsdk:"updated_at"`
-	Hostname          types.String                              `tfsdk:"hostname"`
-	Database          types.String                              `tfsdk:"database"`
-	Port              types.String                              `tfsdk:"port"`
-	Type              types.String                              `tfsdk:"type"`
-	Tags              types.List                                `tfsdk:"tags"`
-	Username          types.String                              `tfsdk:"username"`
-	Password          types.String                              `tfsdk:"password"`
-	NoteValue         types.String                              `tfsdk:"note_value"`
-	Credential        types.String                              `tfsdk:"credential"`
-	ValidFrom         types.String                              `tfsdk:"valid_from"`
-	Filename          types.String                              `tfsdk:"filename"`
-	PublicKey         types.String                              `tfsdk:"public_key"`
-	PrivateKey        types.String                              `tfsdk:"private_key"`
-	PrivateKeyOpenSSH types.String                              `tfsdk:"private_key_openssh"`
-	SectionList       []OnePasswordItemSectionListModel         `tfsdk:"section"`
-	SectionMap        map[string]OnePasswordItemSectionMapModel `tfsdk:"section_map"`
-	File              []OnePasswordItemFileListModel            `tfsdk:"file"`
+	ID                  types.String                              `tfsdk:"id"`
+	Vault               types.String                              `tfsdk:"vault"`
+	UUID                types.String                              `tfsdk:"uuid"`
+	Title               types.String                              `tfsdk:"title"`
+	Category            types.String                              `tfsdk:"category"`
+	URL                 types.String                              `tfsdk:"url"`
+	URLAutofillBehavior types.String                              `tfsdk:"url_autofill_behavior"`
+	CreatedAt           types.String                              `tfsdk:"created_at"`
+	UpdatedAt           types.String                              `tfsdk:"updated_at"`
+	Hostname            types.String                              `tfsdk:"hostname"`
+	Database            types.String                              `tfsdk:"database"`
+	Port                types.String                              `tfsdk:"port"`
+	Type                types.String                              `tfsdk:"type"`
+	Tags                types.List                                `tfsdk:"tags"`
+	Username            types.String                              `tfsdk:"username"`
+	Password            types.String                              `tfsdk:"password"`
+	NoteValue           types.String                              `tfsdk:"note_value"`
+	Credential          types.String                              `tfsdk:"credential"`
+	ValidFrom           types.String                              `tfsdk:"valid_from"`
+	Filename            types.String                              `tfsdk:"filename"`
+	PublicKey           types.String                              `tfsdk:"public_key"`
+	PrivateKey          types.String                              `tfsdk:"private_key"`
+	PrivateKeyOpenSSH   types.String                              `tfsdk:"private_key_openssh"`
+	SectionList         []OnePasswordItemSectionListModel         `tfsdk:"section"`
+	SectionMap          map[string]OnePasswordItemSectionMapModel `tfsdk:"section_map"`
+	File                []OnePasswordItemFileListModel            `tfsdk:"file"`
 }
 
 type OnePasswordItemFileListModel struct {
@@ -164,6 +165,10 @@ func (d *OnePasswordItemDataSource) Schema(ctx context.Context, req datasource.S
 			},
 			"url": schema.StringAttribute{
 				MarkdownDescription: urlDescription,
+				Computed:            true,
+			},
+			"url_autofill_behavior": schema.StringAttribute{
+				MarkdownDescription: fmt.Sprintf(enumDescription, urlAutofillBehaviorReadDescription, autofillBehaviors),
 				Computed:            true,
 			},
 			"created_at": schema.StringAttribute{
@@ -399,6 +404,7 @@ func (d *OnePasswordItemDataSource) Read(ctx context.Context, req datasource.Rea
 	for _, u := range item.URLs {
 		if u.Primary {
 			data.URL = types.StringValue(u.URL)
+			data.URLAutofillBehavior = autofillBehaviorValue(u.AutofillBehavior)
 		}
 	}
 
