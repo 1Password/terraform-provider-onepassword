@@ -33,15 +33,19 @@ type ClientConfig struct {
 
 func NewClient(ctx context.Context, config ClientConfig) (Client, error) {
 	if config.ServiceAccountToken != "" || config.Account != "" {
-		return sdk.NewClient(ctx, sdk.SDKConfig{
+		client, err := sdk.NewClient(ctx, sdk.SDKConfig{
 			ProviderUserAgent:   config.ProviderUserAgent,
 			ServiceAccountToken: config.ServiceAccountToken,
 			Account:             config.Account,
 		})
+		if err != nil {
+			return nil, err
+		}
+		return newSerializedClient(client), nil
 	} else if config.ConnectHost != "" && config.ConnectToken != "" {
-		return connect.NewClient(config.ConnectHost, config.ConnectToken, connect.Config{
+		return newSerializedClient(connect.NewClient(config.ConnectHost, config.ConnectToken, connect.Config{
 			ProviderUserAgent: config.ProviderUserAgent,
-		}), nil
+		})), nil
 	}
 	return nil, errors.New("Invalid provider configuration. Either Connect credentials (\"connect_token\" and \"connect_url\") or Service Account (\"service_account_token\") or \"account\"  should be set.")
 }
