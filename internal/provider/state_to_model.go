@@ -7,11 +7,12 @@ import (
 	op "github.com/1Password/connect-sdk-go/onepassword"
 	"github.com/hashicorp/go-uuid"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/1Password/terraform-provider-onepassword/v3/internal/onepassword/model"
 )
 
-func toModelLoginFields(state OnePasswordItemResourceModel, password string, recipe *model.GeneratorRecipe) []model.ItemField {
+func toModelLoginFields(state OnePasswordItemResourceModel, password string, generate bool, recipe *model.GeneratorRecipe) []model.ItemField {
 	return []model.ItemField{
 		{
 			ID:      "username",
@@ -26,7 +27,7 @@ func toModelLoginFields(state OnePasswordItemResourceModel, password string, rec
 			Purpose:  model.FieldPurposePassword,
 			Type:     model.FieldTypeConcealed,
 			Value:    password,
-			Generate: password == "",
+			Generate: generate,
 			Recipe:   recipe,
 		},
 		{
@@ -39,7 +40,7 @@ func toModelLoginFields(state OnePasswordItemResourceModel, password string, rec
 	}
 }
 
-func toModelPasswordFields(state OnePasswordItemResourceModel, password string, recipe *model.GeneratorRecipe) []model.ItemField {
+func toModelPasswordFields(state OnePasswordItemResourceModel, password string, generate bool, recipe *model.GeneratorRecipe) []model.ItemField {
 	return []model.ItemField{
 		{
 			ID:       "password",
@@ -47,7 +48,7 @@ func toModelPasswordFields(state OnePasswordItemResourceModel, password string, 
 			Purpose:  model.FieldPurposePassword,
 			Type:     model.FieldTypeConcealed,
 			Value:    password,
-			Generate: password == "",
+			Generate: generate,
 			Recipe:   recipe,
 		},
 		{
@@ -60,7 +61,7 @@ func toModelPasswordFields(state OnePasswordItemResourceModel, password string, 
 	}
 }
 
-func toModelDatabaseFields(state OnePasswordItemResourceModel, password string, recipe *model.GeneratorRecipe) []model.ItemField {
+func toModelDatabaseFields(state OnePasswordItemResourceModel, password string, generate bool, recipe *model.GeneratorRecipe) []model.ItemField {
 	return []model.ItemField{
 		{
 			ID:    "username",
@@ -73,7 +74,7 @@ func toModelDatabaseFields(state OnePasswordItemResourceModel, password string, 
 			Label:    "password",
 			Type:     model.FieldTypeConcealed,
 			Value:    password,
-			Generate: password == "",
+			Generate: generate,
 			Recipe:   recipe,
 		},
 		{
@@ -154,7 +155,8 @@ func toModelSectionField(field OnePasswordItemResourceFieldModel, sectionID, sec
 	}
 
 	if recipe != nil {
-		addRecipe(modelItemField, recipe)
+		modelItemField.Recipe = recipe
+		modelItemField.Generate = shouldGenerate(field.Value)
 	}
 
 	return modelItemField, nil
@@ -261,7 +263,8 @@ func toModelSectionFieldMap(field OnePasswordItemResourceFieldMapModel, fieldLab
 	}
 
 	if recipe != nil {
-		addRecipe(modelItemField, recipe)
+		modelItemField.Recipe = recipe
+		modelItemField.Generate = shouldGenerate(field.Value)
 	}
 
 	return modelItemField, nil
@@ -296,4 +299,9 @@ func toModelSectionsFromMap(state OnePasswordItemResourceModel, modelItem *model
 		}
 	}
 	return nil
+}
+
+// shouldGenerate generates only when no value is planned; an explicit "" is kept.
+func shouldGenerate(value types.String) bool {
+	return value.IsNull() || value.IsUnknown()
 }

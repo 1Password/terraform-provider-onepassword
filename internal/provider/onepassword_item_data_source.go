@@ -41,6 +41,8 @@ type OnePasswordItemDataSourceModel struct {
 	Title             types.String                              `tfsdk:"title"`
 	Category          types.String                              `tfsdk:"category"`
 	URL               types.String                              `tfsdk:"url"`
+	CreatedAt         types.String                              `tfsdk:"created_at"`
+	UpdatedAt         types.String                              `tfsdk:"updated_at"`
 	Hostname          types.String                              `tfsdk:"hostname"`
 	Database          types.String                              `tfsdk:"database"`
 	Port              types.String                              `tfsdk:"port"`
@@ -51,6 +53,7 @@ type OnePasswordItemDataSourceModel struct {
 	NoteValue         types.String                              `tfsdk:"note_value"`
 	Credential        types.String                              `tfsdk:"credential"`
 	ValidFrom         types.String                              `tfsdk:"valid_from"`
+	Expires           types.String                              `tfsdk:"expires"`
 	Filename          types.String                              `tfsdk:"filename"`
 	PublicKey         types.String                              `tfsdk:"public_key"`
 	PrivateKey        types.String                              `tfsdk:"private_key"`
@@ -164,6 +167,14 @@ func (d *OnePasswordItemDataSource) Schema(ctx context.Context, req datasource.S
 				MarkdownDescription: urlDescription,
 				Computed:            true,
 			},
+			"created_at": schema.StringAttribute{
+				MarkdownDescription: createdAtDescription,
+				Computed:            true,
+			},
+			"updated_at": schema.StringAttribute{
+				MarkdownDescription: updatedAtDescription,
+				Computed:            true,
+			},
 			"hostname": schema.StringAttribute{
 				MarkdownDescription: dbHostnameDescription,
 				Computed:            true,
@@ -201,6 +212,10 @@ func (d *OnePasswordItemDataSource) Schema(ctx context.Context, req datasource.S
 			},
 			"valid_from": schema.StringAttribute{
 				MarkdownDescription: validFromDescription,
+				Computed:            true,
+			},
+			"expires": schema.StringAttribute{
+				MarkdownDescription: expiresDescription,
 				Computed:            true,
 			},
 			"filename": schema.StringAttribute{
@@ -383,6 +398,8 @@ func (d *OnePasswordItemDataSource) Read(ctx context.Context, req datasource.Rea
 	data.UUID = types.StringValue(item.ID)
 	data.Vault = types.StringValue(item.VaultID)
 	data.Title = types.StringValue(item.Title)
+	data.CreatedAt = setTimeValue(item.CreatedAt)
+	data.UpdatedAt = setTimeValue(item.UpdatedAt)
 
 	for _, u := range item.URLs {
 		if u.Primary {
@@ -482,6 +499,8 @@ func (d *OnePasswordItemDataSource) Read(ctx context.Context, req datasource.Rea
 					data.Credential = types.StringValue(f.Value)
 				case "validFrom":
 					data.ValidFrom = types.StringValue(f.Value)
+				case "expires":
+					data.Expires = types.StringValue(f.Value)
 				case "filename":
 					data.Filename = types.StringValue(f.Value)
 

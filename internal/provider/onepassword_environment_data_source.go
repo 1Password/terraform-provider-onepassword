@@ -26,16 +26,18 @@ type OnePasswordEnvironmentDataSource struct {
 
 // OnePasswordEnvironmentDataSourceModel describes the data source data model.
 type OnePasswordEnvironmentDataSourceModel struct {
-	ID            types.String       `tfsdk:"id"`
-	EnvironmentID types.String       `tfsdk:"environment_id"`
-	Variables     types.Map          `tfsdk:"variables"`
-	Metadata      []envVariableModel `tfsdk:"metadata"`
+	ID            types.String     `tfsdk:"id"`
+	EnvironmentID types.String     `tfsdk:"environment_id"`
+	Secrets       types.Map        `tfsdk:"secrets"`
+	Variables     types.Map        `tfsdk:"variables"` // Deprecated: use Secrets.
+	Metadata      []envSecretModel `tfsdk:"metadata"`
 }
 
-type envVariableModel struct {
-	Name   types.String `tfsdk:"name"`
-	Value  types.String `tfsdk:"value"`
-	Masked types.Bool   `tfsdk:"masked"`
+type envSecretModel struct {
+	Name      types.String `tfsdk:"name"`
+	Value     types.String `tfsdk:"value"`
+	Concealed types.Bool   `tfsdk:"concealed"`
+	Masked    types.Bool   `tfsdk:"masked"` // Deprecated: use Concealed.
 }
 
 func (d *OnePasswordEnvironmentDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -44,8 +46,8 @@ func (d *OnePasswordEnvironmentDataSource) Metadata(ctx context.Context, req dat
 
 func (d *OnePasswordEnvironmentDataSource) Schema(ctx context.Context, req datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Use this data source to read environment variables from a [1Password Environment](https://developer.1password.com/docs/environments/). " +
-			"1Password Environments allow you to organize and manage project secrets as environment variables. " +
+		MarkdownDescription: "Use this data source to read the secrets in a [1Password Environment](https://developer.1password.com/docs/environments/). " +
+			"1Password Environments allow you to organize and manage project secrets, such as the environment variables an application needs. " +
 			"This data source is only supported when using **service account** or **desktop app** authentication; it is not available with 1Password Connect.",
 
 		Attributes: map[string]schema.Attribute{
@@ -57,29 +59,41 @@ func (d *OnePasswordEnvironmentDataSource) Schema(ctx context.Context, req datas
 				MarkdownDescription: "The unique identifier of the 1Password Environment. You can find this in the 1Password desktop app under Developer > View Environments > Manage environment > Copy environment ID.",
 				Required:            true,
 			},
+			"secrets": schema.MapAttribute{
+				ElementType:         types.StringType,
+				MarkdownDescription: "A map of secret names to their values. Use this for passing secrets into Terraform resources or for use in `environment` blocks.",
+				Computed:            true,
+				Sensitive:           true,
+			},
 			"variables": schema.MapAttribute{
 				ElementType:         types.StringType,
-				MarkdownDescription: "A map of environment variable names to their values. Use this for passing secrets into Terraform resources or for use in `environment` blocks.",
+				MarkdownDescription: "A map of secret names to their values. Deprecated: use `secrets` instead, which holds the same values.",
+				DeprecationMessage:  "The \"variables\" attribute is deprecated and will be removed in a future version. Use \"secrets\" instead.",
 				Computed:            true,
 				Sensitive:           true,
 			},
 		},
 		Blocks: map[string]schema.Block{
 			"metadata": schema.ListNestedBlock{
-				MarkdownDescription: "Metadata for each environment variable (name, value, and masked flag). Use this when you need the full structure; use `variables` for a simple name-to-value map.",
+				MarkdownDescription: "Metadata for each secret (name, value, and concealed flag). Use this when you need the full structure; use `secrets` for a simple name-to-value map.",
 				NestedObject: schema.NestedBlockObject{
 					Attributes: map[string]schema.Attribute{
 						"name": schema.StringAttribute{
-							MarkdownDescription: "The environment variable name.",
+							MarkdownDescription: "The secret name.",
 							Computed:            true,
 						},
 						"value": schema.StringAttribute{
-							MarkdownDescription: "The environment variable value.",
+							MarkdownDescription: "The secret value.",
 							Computed:            true,
 							Sensitive:           true,
 						},
-						"masked": schema.BoolAttribute{
+						"concealed": schema.BoolAttribute{
 							MarkdownDescription: "Whether the value is hidden by default in the 1Password app.",
+							Computed:            true,
+						},
+						"masked": schema.BoolAttribute{
+							MarkdownDescription: "Whether the value is hidden by default in the 1Password app. Deprecated: use `concealed` instead, which holds the same value.",
+							DeprecationMessage:  "The \"masked\" attribute is deprecated and will be removed in a future version. Use \"concealed\" instead.",
 							Computed:            true,
 						},
 					},
@@ -116,33 +130,36 @@ func (d *OnePasswordEnvironmentDataSource) Read(ctx context.Context, req datasou
 
 	environmentID := data.EnvironmentID.ValueString()
 
-	variables, err := d.client.GetEnvironmentVariables(ctx, environmentID)
+	secrets, err := d.client.GetEnvironmentSecrets(ctx, environmentID)
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read 1Password Environment variables, got error: %s", err))
+		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read 1Password Environment secrets, got error: %s", err))
 		return
 	}
 
-	variablesMap := make(map[string]string)
-	metadataList := make([]envVariableModel, 0, len(variables))
+	secretsMap := make(map[string]string)
+	metadataList := make([]envSecretModel, 0, len(secrets))
 
-	for _, v := range variables {
-		variablesMap[v.Name] = v.Value
-		metadataList = append(metadataList, envVariableModel{
-			Name:   types.StringValue(v.Name),
-			Value:  types.StringValue(v.Value),
-			Masked: types.BoolValue(v.Masked),
+	for _, s := range secrets {
+		secretsMap[s.Name] = s.Value
+		metadataList = append(metadataList, envSecretModel{
+			Name:      types.StringValue(s.Name),
+			Value:     types.StringValue(s.Value),
+			Concealed: types.BoolValue(s.Concealed),
+			Masked:    types.BoolValue(s.Concealed),
 		})
 	}
 
 	data.ID = types.StringValue(environmentTerraformID(environmentID))
 	data.EnvironmentID = types.StringValue(environmentID)
 
-	variablesMapVal, diags := types.MapValueFrom(ctx, types.StringType, variablesMap)
+	secretsMapVal, diags := types.MapValueFrom(ctx, types.StringType, secretsMap)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	data.Variables = variablesMapVal
+	data.Secrets = secretsMapVal
+	// The deprecated "variables" attribute holds the same values as "secrets".
+	data.Variables = secretsMapVal
 	data.Metadata = metadataList
 
 	tflog.Trace(ctx, "read 1Password Environment data source")

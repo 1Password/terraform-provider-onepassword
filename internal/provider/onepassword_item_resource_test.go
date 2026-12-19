@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 
@@ -37,6 +38,32 @@ func TestAccItemResourceDatabase(t *testing.T) {
 					resource.TestCheckResourceAttr("onepassword_item.test-database", "port", expectedItem.Fields[4].Value),
 					resource.TestCheckResourceAttr("onepassword_item.test-database", "type", expectedItem.Fields[5].Value),
 					resource.TestCheckResourceAttrSet("onepassword_item.test-database", "password"),
+					resource.TestCheckResourceAttr("onepassword_item.test-database", "created_at", testItemCreatedAt.Format(time.RFC3339)),
+					resource.TestCheckResourceAttr("onepassword_item.test-database", "updated_at", testItemUpdatedAt.Format(time.RFC3339)),
+				),
+			},
+		},
+	})
+}
+
+func TestAccItemResource_EmptyPassword(t *testing.T) {
+	expectedItem := generateDatabaseItem()
+	expectedItem.Fields[1].Value = ""
+	expectedVault := model.Vault{
+		ID:   expectedItem.VaultID,
+		Name: "VaultName",
+	}
+
+	testServer := setupTestServer(expectedItem, expectedVault, t)
+	defer testServer.Close()
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccProviderConfig(testServer.URL) + testAccEmptyPasswordResourceConfig(expectedItem),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("onepassword_item.test-database", "password", ""),
 				),
 			},
 		},
@@ -305,6 +332,25 @@ resource "onepassword_item" "test-database" {
   category = "%s"
   username = "%s"
   password_recipe {}
+  hostname = "%s"
+  database = "%s"
+  port = "%s"
+  type = "%s"
+}`, expectedItem.VaultID, expectedItem.Title, strings.ToLower(string(expectedItem.Category)), expectedItem.Fields[0].Value, expectedItem.Fields[2].Value, expectedItem.Fields[3].Value, expectedItem.Fields[4].Value, expectedItem.Fields[5].Value)
+}
+
+func testAccEmptyPasswordResourceConfig(expectedItem *model.Item) string {
+	return fmt.Sprintf(`
+
+data "onepassword_vault" "acceptance-tests" {
+	uuid = "%s"
+}
+resource "onepassword_item" "test-database" {
+  vault = data.onepassword_vault.acceptance-tests.uuid
+  title = "%s"
+  category = "%s"
+  username = "%s"
+  password = ""
   hostname = "%s"
   database = "%s"
   port = "%s"

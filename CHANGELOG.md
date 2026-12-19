@@ -10,7 +10,42 @@
 ## Security
  * A user-friendly description of a security fix. {issue-number}
 
- ---
+---
+
+[//]: # (START/v3.5.0)
+# v3.5.0
+
+## Features
+  * `onepassword_environment` data source adds `secrets` and `metadata[].concealed`. These replace `variables` and `metadata[].masked`, which continue to work but are deprecated. {#432}
+
+## Fixes
+  * Importing an `onepassword_item` keeps its existing password when it fits the configured `password_recipe`. {#420}
+  * `onepassword-sdk-go` dependency is updated to v0.5.0. {#432}
+
+---
+
+[//]: # (START/v3.4.1)
+# v3.4.1
+
+## Fixes
+  * Linux amd64 binary runs on older x86-64 CPUs again by building releases on Ubuntu 24.04. {#412}
+
+---
+
+[//]: # (START/v3.4.0)
+# v3.4.0
+
+## Features
+  * `onepassword_item` resource, data source and ephemeral resource expose `created_at` and `updated_at` timestamps. {#393}
+  * `onepassword_item` ephemeral resource now includes all item fields (category, tags, sections, files, etc.), matching the data source. {#367}
+
+## Fixes
+  * An explicitly empty `password` is now kept instead of being replaced with a generated password. {#403}
+
+## Security
+  * Build with Go 1.26.10 to address the eMudhra CA compromise. {#407}
+
+---
 
 [//]: # (START/v3.3.1)
 # v3.3.1

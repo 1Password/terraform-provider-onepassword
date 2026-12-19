@@ -3,7 +3,6 @@ package provider
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
@@ -30,6 +29,7 @@ import (
 var _ resource.Resource = &OnePasswordItemResource{}
 var _ resource.ResourceWithImportState = &OnePasswordItemResource{}
 var _ resource.ResourceWithValidateConfig = &OnePasswordItemResource{}
+var _ resource.ResourceWithModifyPlan = &OnePasswordItemResource{}
 
 func NewOnePasswordItemResource() resource.Resource {
 	return &OnePasswordItemResource{}
@@ -48,6 +48,8 @@ type OnePasswordItemResourceModel struct {
 	Category           types.String                                      `tfsdk:"category"`
 	Title              types.String                                      `tfsdk:"title"`
 	URL                types.String                                      `tfsdk:"url"`
+	CreatedAt          types.String                                      `tfsdk:"created_at"`
+	UpdatedAt          types.String                                      `tfsdk:"updated_at"`
 	Hostname           types.String                                      `tfsdk:"hostname"`
 	Database           types.String                                      `tfsdk:"database"`
 	Port               types.String                                      `tfsdk:"port"`
@@ -268,6 +270,17 @@ func (r *OnePasswordItemResource) Schema(ctx context.Context, req resource.Schem
 			"url": schema.StringAttribute{
 				MarkdownDescription: urlDescription,
 				Optional:            true,
+			},
+			"created_at": schema.StringAttribute{
+				MarkdownDescription: createdAtDescription,
+				Computed:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"updated_at": schema.StringAttribute{
+				MarkdownDescription: updatedAtDescription,
+				Computed:            true,
 			},
 			"hostname": schema.StringAttribute{
 				MarkdownDescription: dbHostnameDescription,
@@ -492,6 +505,20 @@ func (r *OnePasswordItemResource) ValidateConfig(ctx context.Context, req resour
 	}
 }
 
+// ModifyPlan marks `updated_at` as unknown whenever a change is planned. 1Password
+// sets the timestamp when it writes the item, so carrying the prior state value
+// forward would make the planned value disagree with the applied one.
+func (r *OnePasswordItemResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	// Nothing to do on create (no prior state) or destroy (no plan).
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+
+	if !req.Plan.Raw.Equal(req.State.Raw) {
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("updated_at"), types.StringUnknown())...)
+	}
+}
+
 func (r *OnePasswordItemResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan OnePasswordItemResourceModel
 	var config OnePasswordItemResourceModel
@@ -637,6 +664,7 @@ func (r *OnePasswordItemResource) Update(ctx context.Context, req resource.Updat
 
 	// Save updated plan into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	resp.Diagnostics.Append(resp.Private.SetKey(ctx, importedPrivateKey, nil)...)
 }
 
 func (r *OnePasswordItemResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -662,8 +690,12 @@ func (r *OnePasswordItemResource) Delete(ctx context.Context, req resource.Delet
 	}
 }
 
+// importedPrivateKey marks an item as imported until its first update, so plan modifiers can keep imported values.
+const importedPrivateKey = "imported"
+
 func (r *OnePasswordItemResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+	resp.Diagnostics.Append(resp.Private.SetKey(ctx, importedPrivateKey, []byte("true"))...)
 }
 
 func vaultAndItemUUID(tfID string) (vaultUUID, itemUUID string) {
@@ -698,6 +730,8 @@ func modelToState(ctx context.Context, modelItem *model.Item, state *OnePassword
 	state.Vault = setStringValue(modelItem.VaultID)
 	state.Title = setStringValuePreservingEmpty(modelItem.Title, state.Title)
 	state.Category = setStringValue(strings.ToLower(string(modelItem.Category)))
+	state.CreatedAt = setTimeValue(modelItem.CreatedAt)
+	state.UpdatedAt = setTimeValue(modelItem.UpdatedAt)
 
 	if len(state.SectionMap) > 0 {
 		state.SectionMap = toStateSectionsAndFieldsMap(modelItem, state.SectionMap)
@@ -741,6 +775,7 @@ func stateToModel(ctx context.Context, state OnePasswordItemResourceModel) (*mod
 	}
 
 	password := state.Password.ValueString()
+	generate := shouldGenerate(state.Password)
 	recipe, err := parseGeneratorRecipeList(state.Recipe)
 	if err != nil {
 		return nil, diag.Diagnostics{diag.NewErrorDiagnostic(
@@ -752,13 +787,13 @@ func stateToModel(ctx context.Context, state OnePasswordItemResourceModel) (*mod
 	switch state.Category.ValueString() {
 	case "login":
 		modelItem.Category = model.Login
-		modelItem.Fields = toModelLoginFields(state, password, recipe)
+		modelItem.Fields = toModelLoginFields(state, password, generate, recipe)
 	case "password":
 		modelItem.Category = model.Password
-		modelItem.Fields = toModelPasswordFields(state, password, recipe)
+		modelItem.Fields = toModelPasswordFields(state, password, generate, recipe)
 	case "database":
 		modelItem.Category = model.Database
-		modelItem.Fields = toModelDatabaseFields(state, password, recipe)
+		modelItem.Fields = toModelDatabaseFields(state, password, generate, recipe)
 	case "secure_note":
 		modelItem.Category = model.SecureNote
 		modelItem.Fields = toModelSecureNoteFields(state)
@@ -789,29 +824,4 @@ func parseGeneratorRecipeList(recipeObject []PasswordRecipeModel) (*model.Genera
 	}
 
 	return parseGeneratorRecipeFromModel(&recipeObject[0])
-}
-
-func addRecipe(f *model.ItemField, r *model.GeneratorRecipe) {
-	f.Recipe = r
-
-	// Check to see if the current value adheres to the recipe
-
-	var recipeDigits, recipeSymbols bool
-	hasDigits, _ := regexp.MatchString("[0-9]", f.Value)
-	hasSymbols, _ := regexp.MatchString("[^a-zA-Z0-9]", f.Value)
-
-	for _, s := range r.CharacterSets {
-		switch s {
-		case model.CharacterSetDigits:
-			recipeDigits = true
-		case model.CharacterSetSymbols:
-			recipeSymbols = true
-		}
-	}
-
-	if hasDigits != recipeDigits ||
-		hasSymbols != recipeSymbols ||
-		len(f.Value) != r.Length {
-		f.Generate = true
-	}
 }

@@ -3,25 +3,25 @@
 page_title: "onepassword_environment Data Source - onepassword"
 subcategory: ""
 description: |-
-  Use this data source to read environment variables from a 1Password Environment https://developer.1password.com/docs/environments/. 1Password Environments allow you to organize and manage project secrets as environment variables. This data source is only supported when using service account or desktop app authentication; it is not available with 1Password Connect.
+  Use this data source to read the secrets in a 1Password Environment https://developer.1password.com/docs/environments/. 1Password Environments allow you to organize and manage project secrets, such as the environment variables an application needs. This data source is only supported when using service account or desktop app authentication; it is not available with 1Password Connect.
 ---
 
 # onepassword_environment (Data Source)
 
-Use this data source to read environment variables from a [1Password Environment](https://developer.1password.com/docs/environments/). 1Password Environments allow you to organize and manage project secrets as environment variables. This data source is only supported when using **service account** or **desktop app** authentication; it is not available with 1Password Connect.
+Use this data source to read the secrets in a [1Password Environment](https://developer.1password.com/docs/environments/). 1Password Environments allow you to organize and manage project secrets, such as the environment variables an application needs. This data source is only supported when using **service account** or **desktop app** authentication; it is not available with 1Password Connect.
 
 ## Example Usage
 
 ```terraform
-# Read environment variables from a 1Password Environment.
+# Read secrets from a 1Password Environment.
 # Requires service account or desktop app authentication (not 1Password Connect).
 data "onepassword_environment" "example" {
   environment_id = "your-environment-id"
 }
 
-# Use the variables map in a resource or output
-output "env_variables" {
-  value     = data.onepassword_environment.example.variables
+# Use the secrets map in a resource or output
+output "env_secrets" {
+  value     = data.onepassword_environment.example.secrets
   sensitive = true
 }
 ```
@@ -36,14 +36,16 @@ output "env_variables" {
 ### Read-Only
 
 - `id` (String) The Terraform resource identifier for this environment in the format `environments/<environment_id>`.
-- `metadata` (Block List) Metadata for each environment variable (name, value, and masked flag). Use this when you need the full structure; use `variables` for a simple name-to-value map. (see [below for nested schema](#nestedblock--metadata))
-- `variables` (Map of String, Sensitive) A map of environment variable names to their values. Use this for passing secrets into Terraform resources or for use in `environment` blocks.
+- `metadata` (Block List) Metadata for each secret (name, value, and concealed flag). Use this when you need the full structure; use `secrets` for a simple name-to-value map. (see [below for nested schema](#nestedblock--metadata))
+- `secrets` (Map of String, Sensitive) A map of secret names to their values. Use this for passing secrets into Terraform resources or for use in `environment` blocks.
+- `variables` (Map of String, Sensitive, Deprecated) A map of secret names to their values. Deprecated: use `secrets` instead, which holds the same values.
 
 <a id="nestedblock--metadata"></a>
 ### Nested Schema for `metadata`
 
 Read-Only:
 
-- `masked` (Boolean) Whether the value is hidden by default in the 1Password app.
-- `name` (String) The environment variable name.
-- `value` (String, Sensitive) The environment variable value.
+- `concealed` (Boolean) Whether the value is hidden by default in the 1Password app.
+- `masked` (Boolean, Deprecated) Whether the value is hidden by default in the 1Password app. Deprecated: use `concealed` instead, which holds the same value.
+- `name` (String) The secret name.
+- `value` (String, Sensitive) The secret value.
