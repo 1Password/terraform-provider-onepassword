@@ -8,3 +8,28 @@ description: |-
 # 1Password Terraform provider
 
 For more details check out [1Password Terraform Provider documentation](https://developer.1password.com/docs/terraform/).
+
+## Troubleshooting
+
+### Provider fails to start on Alpine Linux
+
+On Alpine and other musl-based Linux distributions, provider v3.0.0 and later can fail during `terraform init` or `tofu init` with an error like:
+
+```
+failed to instantiate provider "registry.opentofu.org/1password/onepassword"
+to obtain schema: fork/exec (...) no such file or directory
+```
+
+This happens because the provider's Linux binaries require glibc, and Alpine ships with musl instead.
+
+To fix it on Alpine, install the `gcompat` compatibility package:
+
+```sh
+apk add gcompat
+```
+
+Or in a Dockerfile:
+
+```dockerfile
+RUN apk add --no-cache gcompat
+```
