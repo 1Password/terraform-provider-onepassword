@@ -94,8 +94,15 @@ jobs:
           OP_CONNECT_HOST: http://localhost:8080
 
   e2e-test-service-account:
-    name: E2E Tests (Service Account)
+    name: E2E Tests (Service Account, parallel ${{ matrix.parallel }})
     runs-on: ubuntu-latest
+    # Experiment: compare go test parallelism and measure where test time goes.
+    # max-parallel keeps the runs from competing for the same service account.
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        parallel: ["4", "8", "16"]
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -122,6 +129,52 @@ jobs:
         run: go mod tidy
 
       - name: Run E2E tests (Service Account)
-        run: make test-e2e-service-account
+        run: |
+          mkdir -p "$RUNNER_TEMP/tflogs"
+          make test-e2e-service-account
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          E2E_PARALLEL: ${{ matrix.parallel }}
+          # Per-test log files stay on the runner; only the timing summary below is printed.
+          TF_LOG: TRACE
+          TF_LOG_PATH_MASK: ${{ runner.temp }}/tflogs/%s.log
+
+      - name: Summarize provider call timings
+        if: always()
+        run: |
+          shopt -s nullglob
+          files=("$RUNNER_TEMP"/tflogs/*.log)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No Terraform log files found."
+            exit 0
+          fi
+          {
+            echo "### Provider call timings (go test -parallel ${{ matrix.parallel }})"
+            echo
+            echo '```'
+            cat "${files[@]}" | awk '
+              /Calling provider defined |Called provider defined / {
+                split(substr($1, 12, 12), t, ":")
+                s = t[1] * 3600 + t[2] * 60 + t[3]
+                match($0, /provider defined [A-Za-z]+ [A-Za-z]+/)
+                op = substr($0, RSTART + 17, RLENGTH - 17)
+                id = ""
+                if (match($0, /tf_req_id=[^ ]+/)) id = substr($0, RSTART, RLENGTH)
+                key = id SUBSEP op
+                if ($0 ~ /Calling provider defined /) {
+                  start[key] = s
+                } else if (key in start) {
+                  d = s - start[key]
+                  sum[op] += d; n[op]++
+                  if (d > mx[op]) mx[op] = d
+                  delete start[key]
+                }
+              }
+              END {
+                printf "%-30s %6s %10s %8s %8s\n", "operation", "calls", "total_s", "avg_s", "max_s"
+                for (o in sum) printf "%-30s %6d %10.1f %8.2f %8.2f\n", o, n[o], sum[o], sum[o] / n[o], mx[o]
+              }'
+            echo '```'
+            echo
+            echo "Log files: ${#files[@]}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"

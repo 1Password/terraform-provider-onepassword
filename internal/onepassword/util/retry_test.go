@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRetry404UntilCondition(t *testing.T) {
@@ -218,6 +219,109 @@ func TestRetryOnConflict(t *testing.T) {
 			// Check refreshVersion calls
 			if refreshCalls != test.expectedRefresh {
 				t.Errorf("Expected %d refreshVersion calls, got %d", test.expectedRefresh, refreshCalls)
+			}
+		})
+	}
+}
+
+func TestRetryOnServiceUnavailable(t *testing.T) {
+	originalBackoff := serviceUnavailableBackoff
+	serviceUnavailableBackoff = func(int) time.Duration { return 0 }
+	t.Cleanup(func() { serviceUnavailableBackoff = originalBackoff })
+
+	unavailable := errors.New("authentication error: unexpected status code in response: 503 Service Unavailable")
+
+	tests := map[string]struct {
+		operation       func() error
+		expectedErr     string
+		expectedRetries int
+	}{
+		"should succeed immediately when no error": {
+			operation:       func() error { return nil },
+			expectedErr:     "",
+			expectedRetries: 1,
+		},
+		"should succeed after retrying on 503": {
+			operation: func() func() error {
+				attempt := 0
+				return func() error {
+					attempt++
+					if attempt < 3 {
+						return unavailable
+					}
+					return nil
+				}
+			}(),
+			expectedErr:     "",
+			expectedRetries: 3,
+		},
+		"should return 503 error after max retries": {
+			operation:       func() error { return unavailable },
+			expectedErr:     "503 Service Unavailable",
+			expectedRetries: 5,
+		},
+		"should return non-retryable error immediately": {
+			operation: func() error {
+				return errors.New("authentication error: unexpected status code in response: 401 Unauthorized")
+			},
+			expectedErr:     "401 Unauthorized",
+			expectedRetries: 1,
+		},
+		"should not retry a bare 503 in unrelated text": {
+			operation: func() error {
+				return errors.New("item 503abc not found")
+			},
+			expectedErr:     "item 503abc not found",
+			expectedRetries: 1,
+		},
+	}
+
+	for description, test := range tests {
+		t.Run(description, func(t *testing.T) {
+			attempts := 0
+			operation := func() error {
+				attempts++
+				return test.operation()
+			}
+
+			err := RetryOnServiceUnavailable(context.Background(), operation)
+
+			if test.expectedErr == "" {
+				if err != nil {
+					t.Errorf("Expected no error, got: %v", err)
+				}
+			} else if err == nil {
+				t.Errorf("Expected error containing '%s', got nil", test.expectedErr)
+			} else if !strings.Contains(err.Error(), test.expectedErr) {
+				t.Errorf("Expected error containing '%s', got: %v", test.expectedErr, err)
+			}
+
+			if attempts != test.expectedRetries {
+				t.Errorf("Expected %d retry attempts, got %d", test.expectedRetries, attempts)
+			}
+		})
+	}
+}
+
+func TestCalculateServiceUnavailableBackoff(t *testing.T) {
+	tests := map[int]struct {
+		min time.Duration
+		max time.Duration
+	}{
+		0: {min: 1 * time.Second, max: 2 * time.Second},
+		1: {min: 2 * time.Second, max: 3 * time.Second},
+		2: {min: 4 * time.Second, max: 5 * time.Second},
+		3: {min: 8 * time.Second, max: 9 * time.Second},
+		4: {min: 8 * time.Second, max: 9 * time.Second},
+	}
+
+	for attempt, bounds := range tests {
+		t.Run(fmt.Sprintf("attempt %d", attempt), func(t *testing.T) {
+			for range 20 {
+				delay := calculateServiceUnavailableBackoff(attempt)
+				if delay < bounds.min || delay >= bounds.max {
+					t.Fatalf("Expected delay in [%v, %v), got %v", bounds.min, bounds.max, delay)
+				}
 			}
 		})
 	}

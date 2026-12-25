@@ -25,7 +25,7 @@ test-e2e: test-e2e-connect test-e2e-service-account  ## Run all e2e tests (servi
 test-e2e-service-account: ## Run e2e tests using service account (requires OP_SERVICE_ACCOUNT_TOKEN)
 	@test -n "$(OP_SERVICE_ACCOUNT_TOKEN)" || (echo "[ERROR] OP_SERVICE_ACCOUNT_TOKEN environment variable is not set."; exit 1)
 	@echo "[INFO] Running e2e tests with service account authentication..."
-	@sh -c 'unset OP_CONNECT_TOKEN OP_CONNECT_HOST; OP_SERVICE_ACCOUNT_TOKEN="$(OP_SERVICE_ACCOUNT_TOKEN)" TF_ACC=1 go test -v ./test/e2e/... -timeout 30m'
+	@sh -c 'unset OP_CONNECT_TOKEN OP_CONNECT_HOST; OP_SERVICE_ACCOUNT_TOKEN="$(OP_SERVICE_ACCOUNT_TOKEN)" TF_ACC=1 go test -v ./test/e2e/... -timeout 30m $(if $(E2E_PARALLEL),-parallel $(E2E_PARALLEL))'
 
 test-e2e-connect: ## Run e2e tests using Connect (requires OP_CONNECT_TOKEN and OP_CONNECT_HOST)
 	@test -n "$(OP_CONNECT_TOKEN)" || (echo "[ERROR] OP_CONNECT_TOKEN environment variable is not set."; exit 1)

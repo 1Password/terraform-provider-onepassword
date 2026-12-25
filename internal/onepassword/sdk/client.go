@@ -240,10 +240,16 @@ func NewClient(ctx context.Context, config SDKConfig) (*Client, error) {
 
 	// Initialize with service account token if provided, otherwise use desktop integration
 	if config.ServiceAccountToken != "" {
-		sdkClient, err = sdk.NewClient(ctx,
-			sdk.WithServiceAccountToken(config.ServiceAccountToken),
-			sdk.WithIntegrationInfo(integrationName, integrationVersion),
-		)
+		// Signing in can return 503 Service Unavailable when many clients sign in at once.
+		// Desktop integration is not retried, since each attempt could prompt the user again.
+		err = util.RetryOnServiceUnavailable(ctx, func() error {
+			var createErr error
+			sdkClient, createErr = sdk.NewClient(ctx,
+				sdk.WithServiceAccountToken(config.ServiceAccountToken),
+				sdk.WithIntegrationInfo(integrationName, integrationVersion),
+			)
+			return createErr
+		})
 		if err != nil {
 			return nil, fmt.Errorf("SDK client creation with service account failed: %w", err)
 		}
