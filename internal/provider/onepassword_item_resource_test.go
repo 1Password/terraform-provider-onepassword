@@ -185,6 +185,43 @@ func TestAccItemResourceWithSections(t *testing.T) {
 	})
 }
 
+func TestAccItemResourceWithDuplicateLabels(t *testing.T) {
+	expectedItem := generateItemWithSections()
+	expectedItem.Sections = []model.ItemSection{{ID: "s1", Label: "hosts"}, {ID: "s2", Label: "hosts"}}
+	expectedItem.Fields = []model.ItemField{
+		{ID: "f1", Type: "STRING", Label: "url", Value: "a.example.com", SectionID: "s1", SectionLabel: "hosts"},
+		{ID: "f2", Type: "STRING", Label: "url", Value: "b.example.com", SectionID: "s1", SectionLabel: "hosts"},
+		{ID: "f3", Type: "STRING", Label: "url", Value: "c.example.com", SectionID: "s2", SectionLabel: "hosts"},
+	}
+	expectedVault := model.Vault{
+		ID:          expectedItem.VaultID,
+		Name:        "VaultName",
+		Description: "This vault will be retrieved for testing",
+	}
+
+	testServer := setupTestServer(expectedItem, expectedVault, t)
+	defer testServer.Close()
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccProviderConfig(testServer.URL) + testAccResourceWithDuplicateLabelsConfig(expectedItem),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrSet("onepassword_item.test", "section.0.id"),
+					resource.TestCheckResourceAttrSet("onepassword_item.test", "section.0.field.0.id"),
+					resource.TestCheckResourceAttr("onepassword_item.test", "section.0.field.0.value", "a.example.com"),
+					resource.TestCheckResourceAttrSet("onepassword_item.test", "section.0.field.1.id"),
+					resource.TestCheckResourceAttr("onepassword_item.test", "section.0.field.1.value", "b.example.com"),
+					resource.TestCheckResourceAttrSet("onepassword_item.test", "section.1.id"),
+					resource.TestCheckResourceAttrSet("onepassword_item.test", "section.1.field.0.id"),
+					resource.TestCheckResourceAttr("onepassword_item.test", "section.1.field.0.value", "c.example.com"),
+				),
+			},
+		},
+	})
+}
+
 func TestAccItemResourceDocument(t *testing.T) {
 	expectedItem := generateDocumentItem()
 	expectedVault := model.Vault{
@@ -573,5 +610,36 @@ resource "onepassword_item" "test-database" {
 		expectedItem.Sections[0].Label,
 		expectedItem.Fields[0].Label,
 		expectedItem.Fields[0].Value,
+	)
+}
+
+func testAccResourceWithDuplicateLabelsConfig(expectedItem *model.Item) string {
+	return fmt.Sprintf(`
+resource "onepassword_item" "test" {
+  vault = "%s"
+  title = "%s"
+  category = "%s"
+  section {
+	label = "hosts"
+	field {
+	  label = "url"
+	  value = "a.example.com"
+	}
+	field {
+	  label = "url"
+	  value = "b.example.com"
+	}
+  }
+  section {
+	label = "hosts"
+	field {
+	  label = "url"
+	  value = "c.example.com"
+	}
+  }
+}`,
+		expectedItem.VaultID,
+		expectedItem.Title,
+		strings.ToLower(string(expectedItem.Category)),
 	)
 }

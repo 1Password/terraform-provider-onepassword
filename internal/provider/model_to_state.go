@@ -40,20 +40,46 @@ func toStateTags(ctx context.Context, modelTags []string, stateTags types.List) 
 	return stateTags, nil
 }
 
-func toStateSectionsAndFieldsList(modelSections []model.ItemSection, modelFields []model.ItemField, stateSections []OnePasswordItemResourceSectionListModel) []OnePasswordItemResourceSectionListModel {
-	for _, s := range modelSections {
-		section := OnePasswordItemResourceSectionListModel{}
-		posSection := -1
-		newSection := true
+// matchStateEntries returns the index of the state entry for each item entry, or -1 if the state has none.
+// Labels are not unique, so all entries are matched by ID first. The remaining ones are matched by label,
+// in order, and each state entry is matched at most once.
+func matchStateEntries[I, S any](itemEntries []I, stateEntries []S, sameID, sameLabel func(I, S) bool) []int {
+	matches := make([]int, len(itemEntries))
+	for i := range matches {
+		matches[i] = -1
+	}
 
-		for i := range stateSections {
-			existingID := stateSections[i].ID.ValueString()
-			existingLabel := stateSections[i].Label.ValueString()
-			if (s.ID != "" && s.ID == existingID) || s.Label == existingLabel {
-				section = stateSections[i]
-				posSection = i
-				newSection = false
+	matched := make([]bool, len(stateEntries))
+	for _, same := range []func(I, S) bool{sameID, sameLabel} {
+		for i, itemEntry := range itemEntries {
+			for j, stateEntry := range stateEntries {
+				if matches[i] == -1 && !matched[j] && same(itemEntry, stateEntry) {
+					matches[i] = j
+					matched[j] = true
+				}
 			}
+		}
+	}
+
+	return matches
+}
+
+func toStateSectionsAndFieldsList(modelSections []model.ItemSection, modelFields []model.ItemField, stateSections []OnePasswordItemResourceSectionListModel) []OnePasswordItemResourceSectionListModel {
+	sectionMatches := matchStateEntries(modelSections, stateSections,
+		func(s model.ItemSection, state OnePasswordItemResourceSectionListModel) bool {
+			return s.ID != "" && s.ID == state.ID.ValueString()
+		},
+		func(s model.ItemSection, state OnePasswordItemResourceSectionListModel) bool {
+			return s.Label == state.Label.ValueString()
+		},
+	)
+
+	for i, s := range modelSections {
+		section := OnePasswordItemResourceSectionListModel{}
+		posSection := sectionMatches[i]
+		newSection := posSection == -1
+		if !newSection {
+			section = stateSections[posSection]
 		}
 
 		section.ID = setStringValue(s.ID)
@@ -63,21 +89,26 @@ func toStateSectionsAndFieldsList(modelSections []model.ItemSection, modelFields
 		if section.FieldList != nil {
 			existingFields = section.FieldList
 		}
-		for _, f := range modelFields {
-			if f.SectionID != "" && f.SectionID == s.ID {
+
+		inSection := func(f model.ItemField) bool {
+			return f.SectionID != "" && f.SectionID == s.ID
+		}
+		fieldMatches := matchStateEntries(modelFields, existingFields,
+			func(f model.ItemField, state OnePasswordItemResourceFieldModel) bool {
+				return inSection(f) && f.ID != "" && f.ID == state.ID.ValueString()
+			},
+			func(f model.ItemField, state OnePasswordItemResourceFieldModel) bool {
+				return inSection(f) && f.Label == state.Label.ValueString()
+			},
+		)
+
+		for i, f := range modelFields {
+			if inSection(f) {
 				stateField := OnePasswordItemResourceFieldModel{}
-				posField := -1
-				newField := true
-
-				for i := range existingFields {
-					existingID := existingFields[i].ID.ValueString()
-					existingLabel := existingFields[i].Label.ValueString()
-
-					if (f.ID != "" && f.ID == existingID) || f.Label == existingLabel {
-						stateField = existingFields[i]
-						posField = i
-						newField = false
-					}
+				posField := fieldMatches[i]
+				newField := posField == -1
+				if !newField {
+					stateField = existingFields[posField]
 				}
 
 				stateField.ID = setStringValue(f.ID)
