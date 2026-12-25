@@ -489,6 +489,105 @@ func TestToStateSectionsAndFields(t *testing.T) {
 	}
 }
 
+func TestToStateSectionsAndFieldsList_DuplicateLabels(t *testing.T) {
+	modelField := func(id, value, sectionID string) model.ItemField {
+		return model.ItemField{ID: id, Label: "url", Type: model.FieldTypeString, Value: value, SectionID: sectionID}
+	}
+	stateField := func(id types.String, value string) OnePasswordItemResourceFieldModel {
+		return OnePasswordItemResourceFieldModel{
+			ID:    id,
+			Label: types.StringValue("url"),
+			Type:  types.StringValue("STRING"),
+			Value: types.StringValue(value),
+		}
+	}
+	stateSection := func(id types.String, fields ...OnePasswordItemResourceFieldModel) OnePasswordItemResourceSectionListModel {
+		return OnePasswordItemResourceSectionListModel{ID: id, Label: types.StringValue("hosts"), FieldList: fields}
+	}
+
+	oneSection := []model.ItemSection{{ID: "s1", Label: "hosts"}}
+	twoSections := []model.ItemSection{{ID: "s1", Label: "hosts"}, {ID: "s2", Label: "hosts"}}
+
+	tests := map[string]struct {
+		modelSections []model.ItemSection
+		modelFields   []model.ItemField
+		stateSections []OnePasswordItemResourceSectionListModel
+		want          []OnePasswordItemResourceSectionListModel
+	}{
+		"fields with unknown IDs after create": {
+			modelSections: oneSection,
+			modelFields:   []model.ItemField{modelField("f1", "a", "s1"), modelField("f2", "b", "s1")},
+			stateSections: []OnePasswordItemResourceSectionListModel{
+				stateSection(types.StringUnknown(), stateField(types.StringUnknown(), "a"), stateField(types.StringUnknown(), "b")),
+			},
+			want: []OnePasswordItemResourceSectionListModel{
+				stateSection(types.StringValue("s1"), stateField(types.StringValue("f1"), "a"), stateField(types.StringValue("f2"), "b")),
+			},
+		},
+		"sections with unknown IDs after create": {
+			modelSections: twoSections,
+			modelFields:   []model.ItemField{modelField("f1", "a", "s1"), modelField("f2", "b", "s2")},
+			stateSections: []OnePasswordItemResourceSectionListModel{
+				stateSection(types.StringUnknown(), stateField(types.StringUnknown(), "a")),
+				stateSection(types.StringUnknown(), stateField(types.StringUnknown(), "b")),
+			},
+			want: []OnePasswordItemResourceSectionListModel{
+				stateSection(types.StringValue("s1"), stateField(types.StringValue("f1"), "a")),
+				stateSection(types.StringValue("s2"), stateField(types.StringValue("f2"), "b")),
+			},
+		},
+		"first field changed in 1Password": {
+			modelSections: oneSection,
+			modelFields:   []model.ItemField{modelField("f1", "changed", "s1"), modelField("f2", "b", "s1")},
+			stateSections: []OnePasswordItemResourceSectionListModel{
+				stateSection(types.StringValue("s1"), stateField(types.StringValue("f1"), "a"), stateField(types.StringValue("f2"), "b")),
+			},
+			want: []OnePasswordItemResourceSectionListModel{
+				stateSection(types.StringValue("s1"), stateField(types.StringValue("f1"), "changed"), stateField(types.StringValue("f2"), "b")),
+			},
+		},
+		"field in first section changed in 1Password": {
+			modelSections: twoSections,
+			modelFields:   []model.ItemField{modelField("f1", "changed", "s1"), modelField("f2", "b", "s2")},
+			stateSections: []OnePasswordItemResourceSectionListModel{
+				stateSection(types.StringValue("s1"), stateField(types.StringValue("f1"), "a")),
+				stateSection(types.StringValue("s2"), stateField(types.StringValue("f2"), "b")),
+			},
+			want: []OnePasswordItemResourceSectionListModel{
+				stateSection(types.StringValue("s1"), stateField(types.StringValue("f1"), "changed")),
+				stateSection(types.StringValue("s2"), stateField(types.StringValue("f2"), "b")),
+			},
+		},
+		"field added in 1Password before the existing one": {
+			modelSections: oneSection,
+			modelFields:   []model.ItemField{modelField("f2", "new", "s1"), modelField("f1", "a", "s1")},
+			stateSections: []OnePasswordItemResourceSectionListModel{
+				stateSection(types.StringValue("s1"), stateField(types.StringValue("f1"), "a")),
+			},
+			want: []OnePasswordItemResourceSectionListModel{
+				stateSection(types.StringValue("s1"), stateField(types.StringValue("f1"), "a"), stateField(types.StringValue("f2"), "new")),
+			},
+		},
+		"import into empty state": {
+			modelSections: twoSections,
+			modelFields:   []model.ItemField{modelField("f1", "a", "s1"), modelField("f2", "b", "s1"), modelField("f3", "c", "s2")},
+			want: []OnePasswordItemResourceSectionListModel{
+				stateSection(types.StringValue("s1"), stateField(types.StringValue("f1"), "a"), stateField(types.StringValue("f2"), "b")),
+				stateSection(types.StringValue("s2"), stateField(types.StringValue("f3"), "c")),
+			},
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got := toStateSectionsAndFieldsList(tt.modelSections, tt.modelFields, tt.stateSections)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("toStateSectionsAndFieldsList() =\n%+v\nwant\n%+v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestToStateTopLevelFields(t *testing.T) {
 	tests := []struct {
 		name        string
