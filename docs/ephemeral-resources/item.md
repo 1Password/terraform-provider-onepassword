@@ -36,8 +36,8 @@ ephemeral "onepassword_item" "example_by_uuid" {
 ### Optional
 
 - `section_map` (Attributes Map) A map of custom sections in an item, keyed by section label. This allows direct lookup of sections and their fields by label. Cannot be used together with `section`. Use either `section` (list) or `section_map` (map), but not both. (see [below for nested schema](#nestedatt--section_map))
-- `title` (String) The title of the item to retrieve. This field will be populated with the title of the item if the item it looked up by its UUID.
-- `uuid` (String) The UUID of the item to retrieve. This field will be populated with the UUID of the item if the item it looked up by its title.
+- `title` (String) The title of the item to retrieve. This field will be populated with the title of the item if the item is looked up by its UUID.
+- `uuid` (String) The UUID of the item to retrieve. This field will be populated with the UUID of the item if the item is looked up by its title.
 
 ### Read-Only
 

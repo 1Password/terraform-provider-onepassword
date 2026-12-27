@@ -48,7 +48,7 @@ func PrivateKeyToOpenSSH(pemBytes []byte, uuid string) (string, error) {
 		// Get the private key from PKCS#1 encoding
 		key, err = x509.ParsePKCS1PrivateKey(pemBlock.Bytes)
 		if err != nil {
-			return "", fmt.Errorf("error during parsing from PCKS#1, invalid PEM private key passed in: %w", err)
+			return "", fmt.Errorf("error during parsing from PKCS#1, invalid PEM private key passed in: %w", err)
 		}
 	// Already in OpenSSH format; just normalize and return.
 	case "OPENSSH PRIVATE KEY":
