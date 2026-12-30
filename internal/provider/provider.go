@@ -37,6 +37,7 @@ type OnePasswordProviderModel struct {
 	ConnectToken        types.String `tfsdk:"connect_token"`
 	ServiceAccountToken types.String `tfsdk:"service_account_token"`
 	Account             types.String `tfsdk:"account"`
+	ArchiveOnDestroy    types.Bool   `tfsdk:"archive_on_destroy"`
 	// Old field names - these are deprecated and will be removed in a future version.
 	ConnectHostOld  types.String `tfsdk:"url"`
 	ConnectTokenOld types.String `tfsdk:"token"`
@@ -92,6 +93,10 @@ func (p *OnePasswordProvider) Schema(ctx context.Context, req provider.SchemaReq
 			"account": schema.StringAttribute{
 				Description: "A valid account name or ID to use desktop app authentication. Can also be sourced from `OP_ACCOUNT` environment variable.",
 				Optional:    true,
+			},
+			"archive_on_destroy": schema.BoolAttribute{
+				MarkdownDescription: "Whether to archive items instead of deleting them when they are destroyed or replaced. Defaults to `false`. Only supported with `service_account_token` or `account`, because 1Password Connect can't archive items.",
+				Optional:            true,
 			},
 		},
 	}
@@ -150,6 +155,15 @@ func (p *OnePasswordProvider) Configure(ctx context.Context, req provider.Config
 		}
 	}
 
+	// Fail instead of silently deleting items the user asked to archive.
+	if config.ArchiveOnDestroy.ValueBool() && connectHost != "" && connectToken != "" {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("archive_on_destroy"),
+			"archive_on_destroy is not supported with 1Password Connect",
+			"1Password Connect can't archive items. Use \"service_account_token\" or \"account\" instead, or remove \"archive_on_destroy\".",
+		)
+	}
+
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -161,6 +175,7 @@ func (p *OnePasswordProvider) Configure(ctx context.Context, req provider.Config
 		ConnectToken:        connectToken,
 		ServiceAccountToken: serviceAccountToken,
 		Account:             account,
+		ArchiveOnDestroy:    config.ArchiveOnDestroy.ValueBool(),
 		ProviderUserAgent:   providerUserAgent,
 	})
 	if err != nil {
