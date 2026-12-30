@@ -28,6 +28,7 @@ type ClientConfig struct {
 	ConnectToken        string
 	ServiceAccountToken string
 	Account             string
+	ArchiveOnDestroy    bool
 	ProviderUserAgent   string
 }
 
@@ -37,6 +38,7 @@ func NewClient(ctx context.Context, config ClientConfig) (Client, error) {
 			ProviderUserAgent:   config.ProviderUserAgent,
 			ServiceAccountToken: config.ServiceAccountToken,
 			Account:             config.Account,
+			ArchiveOnDestroy:    config.ArchiveOnDestroy,
 		})
 	} else if config.ConnectHost != "" && config.ConnectToken != "" {
 		return connect.NewClient(config.ConnectHost, config.ConnectToken, connect.Config{

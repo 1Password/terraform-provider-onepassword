@@ -9,6 +9,19 @@ description: |-
 
 For more details check out [1Password Terraform Provider documentation](https://developer.1password.com/docs/terraform/).
 
+## Archive items on destroy
+
+By default, the provider deletes an item from 1Password when its `onepassword_item` resource is destroyed or replaced. To archive these items instead, set `archive_on_destroy`:
+
+```terraform
+provider "onepassword" {
+  service_account_token = var.service_account_token
+  archive_on_destroy    = true
+}
+```
+
+This is only supported with `service_account_token` or `account`, because 1Password Connect can't archive items.
+
 ## Troubleshooting
 
 ### Provider fails to start on Alpine Linux

@@ -20,6 +20,8 @@ type SDKConfig struct {
 	ProviderUserAgent   string
 	ServiceAccountToken string
 	Account             string
+	// ArchiveOnDestroy makes DeleteItem archive items instead of deleting them.
+	ArchiveOnDestroy bool
 }
 
 func (c *Client) GetVault(ctx context.Context, uuid string) (*model.Vault, error) {
@@ -184,7 +186,19 @@ func (c *Client) UpdateItem(ctx context.Context, item *model.Item, vaultUuid str
 	return modelItem, nil
 }
 
+// DeleteItem deletes an item, or archives it when ArchiveOnDestroy is set.
 func (c *Client) DeleteItem(ctx context.Context, item *model.Item, vaultUuid string) error {
+	if c.config.ArchiveOnDestroy {
+		err := util.RetryOnConflict(ctx, func() error {
+			return c.sdkClient.Items().Archive(ctx, vaultUuid, item.ID)
+		})
+		if err != nil {
+			return fmt.Errorf("failed to archive item using sdk: %w", err)
+		}
+
+		return nil
+	}
+
 	err := util.RetryOnConflict(ctx, func() error {
 		return c.sdkClient.Items().Delete(ctx, vaultUuid, item.ID)
 	})
