@@ -3,6 +3,7 @@ package sdk
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	sdk "github.com/1password/onepassword-sdk-go"
@@ -162,6 +163,13 @@ func (c *Client) UpdateItem(ctx context.Context, item *model.Item, vaultUuid str
 	currentItem.Fields = params.Fields
 	currentItem.Sections = params.Sections
 	currentItem.Tags = params.Tags
+	// The model has no autofill behavior, so carry it over from the stored website.
+	for i, website := range params.Websites {
+		j := slices.IndexFunc(currentItem.Websites, func(w sdk.Website) bool { return w.URL == website.URL })
+		if j >= 0 {
+			params.Websites[i].AutofillBehavior = currentItem.Websites[j].AutofillBehavior
+		}
+	}
 	currentItem.Websites = params.Websites
 	if params.Notes != nil {
 		currentItem.Notes = *params.Notes

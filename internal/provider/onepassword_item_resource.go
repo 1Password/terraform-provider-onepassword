@@ -628,14 +628,17 @@ func (r *OnePasswordItemResource) Update(ctx context.Context, req resource.Updat
 		return
 	}
 
-	// Handle all write-only fields
+	// The stored item holds what the plan does not: write-only values and secondary websites.
 	vaultUUID, itemUUID := vaultAndItemUUID(plan.ID.ValueString())
-	err := handleWriteOnlyFieldUpdates(&config, &state, &plan, func() (*model.Item, error) {
-		item, err := r.client.GetItem(ctx, itemUUID, vaultUUID)
-		if err != nil {
-			return nil, fmt.Errorf("could not read item '%s' from vault '%s' to preserve write-only fields: %s", itemUUID, vaultUUID, err)
-		}
-		return item, nil
+	currentItem, err := r.client.GetItem(ctx, itemUUID, vaultUUID)
+	if err != nil {
+		resp.Diagnostics.AddError("1Password Item read error", fmt.Sprintf("Could not read item '%s' from vault '%s', got error: %s", itemUUID, vaultUUID, err))
+		return
+	}
+
+	// Handle all write-only fields
+	err = handleWriteOnlyFieldUpdates(&config, &state, &plan, func() (*model.Item, error) {
+		return currentItem, nil
 	})
 	if err != nil {
 		resp.Diagnostics.AddError("1Password Item read error", err.Error())
@@ -646,6 +649,15 @@ func (r *OnePasswordItemResource) Update(ctx context.Context, req resource.Updat
 	resp.Diagnostics.Append(diagnostics...)
 	if resp.Diagnostics.HasError() {
 		return
+	}
+
+	// `url` is only the primary website, so keep the others. Removing `url` still sends
+	// no website: with a service account the first one left would become the primary.
+	switch {
+	case plan.URL.ValueString() != "":
+		item.URLs = withPrimaryURL(currentItem.URLs, plan.URL.ValueString())
+	case state.URL.ValueString() == "":
+		item.URLs = currentItem.URLs
 	}
 
 	updatedItem, err := r.client.UpdateItem(ctx, item, plan.Vault.ValueString())
@@ -747,7 +759,8 @@ func modelToState(ctx context.Context, modelItem *model.Item, state *OnePassword
 		state.NoteValue = setStringValuePreservingEmpty("", state.NoteValue)
 	}
 
-	if len(modelItem.URLs) == 0 {
+	// Without a primary website, keep the value only while the item still lists it.
+	if !slices.ContainsFunc(modelItem.URLs, func(u model.ItemURL) bool { return u.Primary || u.URL == state.URL.ValueString() }) {
 		state.URL = setStringValuePreservingEmpty("", state.URL)
 	}
 	for _, u := range modelItem.URLs {
@@ -825,6 +838,19 @@ func stateToModel(ctx context.Context, state OnePasswordItemResourceModel) (*mod
 	}
 
 	return modelItem, nil
+}
+
+// withPrimaryURL makes url the primary website and leaves the other websites as they are.
+func withPrimaryURL(urls []model.ItemURL, url string) []model.ItemURL {
+	i := slices.IndexFunc(urls, func(u model.ItemURL) bool { return u.Primary })
+	if i < 0 {
+		i = slices.IndexFunc(urls, func(u model.ItemURL) bool { return u.URL == url })
+	}
+	if i < 0 {
+		return append([]model.ItemURL{{URL: url, Primary: true}}, urls...)
+	}
+	urls[i].URL, urls[i].Primary = url, true
+	return urls
 }
 
 func parseGeneratorRecipeList(recipeObject []PasswordRecipeModel) (*model.GeneratorRecipe, error) {
