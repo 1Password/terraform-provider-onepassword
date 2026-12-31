@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -204,6 +205,55 @@ resource "onepassword_item" "test" {
 			{
 				Config: config("new note"),
 				Check:  checkStoredURLs(testServer.URL, expectedItem, website),
+			},
+		},
+	})
+}
+
+// Connect leaves the other websites without a primary flag when the primary is deleted.
+func TestAccItemResource_PrimaryWebsiteRemovedIn1Password(t *testing.T) {
+	expectedItem := generateLoginItem()
+	primary := expectedItem.URLs[0]
+	other := model.ItemURL{URL: "other_url.com"}
+	expectedItem.URLs = append(expectedItem.URLs, other)
+	expectedVault := model.Vault{ID: expectedItem.VaultID, Name: "VaultName"}
+
+	testServer := setupTestServer(expectedItem, expectedVault, t)
+	defer testServer.Close()
+
+	removePrimary := func() {
+		stored := *expectedItem
+		stored.URLs = []model.ItemURL{other}
+		connectItem, err := stored.FromModelItemToConnect()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := json.Marshal(connectItem)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequest(http.MethodPut, fmt.Sprintf("%s/v1/vaults/%s/items/%s", testServer.URL, stored.VaultID, stored.ID), bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+	}
+
+	config := testAccProviderConfig(testServer.URL) + testAccLoginResourceConfig(expectedItem)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+			},
+			{
+				PreConfig: removePrimary,
+				Config:    config,
+				Check:     checkStoredURLs(testServer.URL, expectedItem, primary, other),
 			},
 		},
 	})
