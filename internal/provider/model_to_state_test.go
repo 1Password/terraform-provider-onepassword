@@ -3,7 +3,10 @@ package provider
 import (
 	"context"
 	"reflect"
+	"slices"
 	"testing"
+
+	sdk "github.com/1password/onepassword-sdk-go"
 
 	"github.com/1Password/terraform-provider-onepassword/v3/internal/onepassword/model"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -1275,6 +1278,91 @@ func TestToStateSectionsAndFieldsMap(t *testing.T) {
 
 			if !reflect.DeepEqual(updatedStateSectionMap, tt.want) {
 				t.Errorf("toStateSectionsAndFieldsMap() = %+v, want %+v", updatedStateSectionMap, tt.want)
+			}
+		})
+	}
+}
+
+func TestModelToState_URLAndNoteRemovedIn1Password(t *testing.T) {
+	tests := map[string]struct {
+		prior types.String
+		want  types.String
+	}{
+		"set in state":   {prior: types.StringValue("old"), want: types.StringNull()},
+		"unset":          {prior: types.StringNull(), want: types.StringNull()},
+		"explicit empty": {prior: types.StringValue(""), want: types.StringValue("")},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			// An item with no website and empty notes, as the SDK returns it.
+			item := &model.Item{}
+			if err := item.FromSDKItemToModel(&sdk.Item{Category: sdk.ItemCategoryLogin}); err != nil {
+				t.Fatal(err)
+			}
+			state := OnePasswordItemResourceModel{URL: tt.prior, NoteValue: tt.prior, Tags: types.ListNull(types.StringType)}
+
+			if diags := modelToState(context.Background(), item, &state); diags.HasError() {
+				t.Fatal(diags)
+			}
+
+			if !state.URL.Equal(tt.want) {
+				t.Errorf("url = %s, want %s", state.URL, tt.want)
+			}
+			if !state.NoteValue.Equal(tt.want) {
+				t.Errorf("note_value = %s, want %s", state.NoteValue, tt.want)
+			}
+		})
+	}
+}
+
+func TestModelToState_WebsitesWithoutPrimary(t *testing.T) {
+	urls := []model.ItemURL{{URL: "https://other.example.org"}}
+	tests := map[string]struct {
+		prior types.String
+		want  types.String
+	}{
+		"state url no longer listed": {prior: types.StringValue("https://old.example.org"), want: types.StringNull()},
+		"state url still listed":     {prior: types.StringValue("https://other.example.org"), want: types.StringValue("https://other.example.org")},
+		"unset":                      {prior: types.StringNull(), want: types.StringNull()},
+		"explicit empty":             {prior: types.StringValue(""), want: types.StringValue("")},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			state := OnePasswordItemResourceModel{URL: tt.prior, Tags: types.ListNull(types.StringType)}
+
+			if diags := modelToState(context.Background(), &model.Item{URLs: urls}, &state); diags.HasError() {
+				t.Fatal(diags)
+			}
+
+			if !state.URL.Equal(tt.want) {
+				t.Errorf("url = %s, want %s", state.URL, tt.want)
+			}
+		})
+	}
+}
+
+func TestWithPrimaryURL(t *testing.T) {
+	other := model.ItemURL{URL: "https://other.example.org", Label: "other"}
+	primary := model.ItemURL{URL: "https://new.example.org", Primary: true}
+	tests := map[string]struct {
+		urls []model.ItemURL
+		want []model.ItemURL
+	}{
+		"no websites": {urls: nil, want: []model.ItemURL{primary}},
+		"replaces the primary and keeps its label": {
+			urls: []model.ItemURL{other, {URL: "https://old.example.org", Label: "login", Primary: true}},
+			want: []model.ItemURL{other, {URL: primary.URL, Label: "login", Primary: true}},
+		},
+		"no primary adds one":            {urls: []model.ItemURL{other}, want: []model.ItemURL{primary, other}},
+		"no primary, url already listed": {urls: []model.ItemURL{other, {URL: primary.URL}}, want: []model.ItemURL{other, primary}},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := withPrimaryURL(tt.urls, primary.URL); !slices.Equal(got, tt.want) {
+				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
 		})
 	}

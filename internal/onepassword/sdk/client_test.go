@@ -85,3 +85,42 @@ func TestDeleteItem(t *testing.T) {
 		})
 	}
 }
+
+// storedItemsAPI serves one item and records what is put back.
+type storedItemsAPI struct {
+	sdk.ItemsAPI
+	item sdk.Item
+}
+
+func (s *storedItemsAPI) Get(_ context.Context, _ string, _ string) (sdk.Item, error) {
+	return s.item, nil
+}
+
+func (s *storedItemsAPI) Put(_ context.Context, item sdk.Item) (sdk.Item, error) {
+	s.item = item
+	return item, nil
+}
+
+func TestUpdateItemKeepsAutofillBehavior(t *testing.T) {
+	websites := []sdk.Website{
+		{URL: "https://example.com", Label: "website", AutofillBehavior: sdk.AutofillBehaviorExactDomain},
+		{URL: "https://other.example.org", Label: "other", AutofillBehavior: sdk.AutofillBehaviorNever},
+	}
+	items := &storedItemsAPI{item: sdk.Item{ID: testItemID, Websites: slices.Clone(websites)}}
+	client := &Client{sdkClient: &sdk.Client{ItemsAPI: items}}
+
+	_, err := client.UpdateItem(context.Background(), &model.Item{
+		ID: testItemID,
+		URLs: []model.ItemURL{
+			{URL: websites[0].URL, Label: websites[0].Label, Primary: true},
+			{URL: websites[1].URL, Label: websites[1].Label},
+		},
+	}, testVaultID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(items.item.Websites, websites) {
+		t.Errorf("got websites %+v, want %+v", items.item.Websites, websites)
+	}
+}

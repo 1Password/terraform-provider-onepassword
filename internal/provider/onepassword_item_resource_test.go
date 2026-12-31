@@ -1,13 +1,19 @@
 package provider
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/1Password/connect-sdk-go/onepassword"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/1Password/terraform-provider-onepassword/v3/internal/onepassword/model"
 )
@@ -125,6 +131,156 @@ func TestAccItemResourceLogin(t *testing.T) {
 			},
 		},
 	})
+}
+
+func TestAccItemResource_UpdateKeepsSecondaryWebsites(t *testing.T) {
+	expectedItem := generateLoginItem()
+	secondary := model.ItemURL{URL: "other_url.com", Label: "other"}
+	expectedItem.URLs = append(expectedItem.URLs, secondary)
+	expectedItem.Fields = append(expectedItem.Fields, model.ItemField{ID: "notesPlain", Purpose: model.FieldPurposeNotes, Value: "old note"})
+	expectedVault := model.Vault{ID: expectedItem.VaultID, Name: "VaultName"}
+
+	testServer := setupTestServer(expectedItem, expectedVault, t)
+	defer testServer.Close()
+
+	config := func(url, note string) string {
+		return testAccProviderConfig(testServer.URL) + fmt.Sprintf(`
+resource "onepassword_item" "test" {
+  vault      = "%s"
+  title      = "%s"
+  category   = "login"
+  username   = "%s"
+  password_recipe {}
+  url        = "%s"
+  note_value = "%s"
+}`, expectedItem.VaultID, expectedItem.Title, expectedItem.Fields[0].Value, url, note)
+	}
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config("some_url.com", "old note"),
+			},
+			{
+				Config: config("some_url.com", "new note"),
+				Check:  checkStoredURLs(testServer.URL, expectedItem, model.ItemURL{URL: "some_url.com", Primary: true}, secondary),
+			},
+			{
+				Config: config("new_url.com", "new note"),
+				Check:  checkStoredURLs(testServer.URL, expectedItem, model.ItemURL{URL: "new_url.com", Primary: true}, secondary),
+			},
+		},
+	})
+}
+
+func TestAccItemResource_UpdateKeepsWebsiteWithoutPrimary(t *testing.T) {
+	expectedItem := generateLoginItem()
+	website := model.ItemURL{URL: "other_url.com"}
+	expectedItem.URLs = []model.ItemURL{website}
+	expectedItem.Fields = append(expectedItem.Fields, model.ItemField{ID: "notesPlain", Purpose: model.FieldPurposeNotes, Value: "old note"})
+	expectedVault := model.Vault{ID: expectedItem.VaultID, Name: "VaultName"}
+
+	testServer := setupTestServer(expectedItem, expectedVault, t)
+	defer testServer.Close()
+
+	config := func(note string) string {
+		return testAccProviderConfig(testServer.URL) + fmt.Sprintf(`
+resource "onepassword_item" "test" {
+  vault      = "%s"
+  title      = "%s"
+  category   = "login"
+  username   = "%s"
+  password_recipe {}
+  note_value = "%s"
+}`, expectedItem.VaultID, expectedItem.Title, expectedItem.Fields[0].Value, note)
+	}
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config("old note"),
+			},
+			{
+				Config: config("new note"),
+				Check:  checkStoredURLs(testServer.URL, expectedItem, website),
+			},
+		},
+	})
+}
+
+// Connect leaves the other websites without a primary flag when the primary is deleted.
+func TestAccItemResource_PrimaryWebsiteRemovedIn1Password(t *testing.T) {
+	expectedItem := generateLoginItem()
+	primary := expectedItem.URLs[0]
+	other := model.ItemURL{URL: "other_url.com"}
+	expectedItem.URLs = append(expectedItem.URLs, other)
+	expectedVault := model.Vault{ID: expectedItem.VaultID, Name: "VaultName"}
+
+	testServer := setupTestServer(expectedItem, expectedVault, t)
+	defer testServer.Close()
+
+	removePrimary := func() {
+		stored := *expectedItem
+		stored.URLs = []model.ItemURL{other}
+		connectItem, err := stored.FromModelItemToConnect()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := json.Marshal(connectItem)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequest(http.MethodPut, fmt.Sprintf("%s/v1/vaults/%s/items/%s", testServer.URL, stored.VaultID, stored.ID), bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+	}
+
+	config := testAccProviderConfig(testServer.URL) + testAccLoginResourceConfig(expectedItem)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+			},
+			{
+				PreConfig: removePrimary,
+				Config:    config,
+				Check:     checkStoredURLs(testServer.URL, expectedItem, primary, other),
+			},
+		},
+	})
+}
+
+// checkStoredURLs checks the websites the mock server holds after the last write.
+func checkStoredURLs(serverURL string, item *model.Item, want ...model.ItemURL) resource.TestCheckFunc {
+	return func(*terraform.State) error {
+		resp, err := http.Get(fmt.Sprintf("%s/v1/vaults/%s/items/%s", serverURL, item.VaultID, item.ID))
+		if err != nil {
+			return err
+		}
+		defer func() { _ = resp.Body.Close() }()
+
+		var stored onepassword.Item
+		if err := json.NewDecoder(resp.Body).Decode(&stored); err != nil {
+			return err
+		}
+		var got []model.ItemURL
+		for _, u := range stored.URLs {
+			got = append(got, model.ItemURL{URL: u.URL, Label: u.Label, Primary: u.Primary})
+		}
+		if !slices.Equal(got, want) {
+			return fmt.Errorf("stored websites = %+v, want %+v", got, want)
+		}
+		return nil
+	}
 }
 
 func TestAccItemResourceSecureNote(t *testing.T) {
