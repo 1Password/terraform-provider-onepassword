@@ -42,29 +42,30 @@ type OnePasswordItemResource struct {
 
 // OnePasswordItemResourceModel describes the resource data model.
 type OnePasswordItemResourceModel struct {
-	ID                 types.String                                      `tfsdk:"id"`
-	UUID               types.String                                      `tfsdk:"uuid"`
-	Vault              types.String                                      `tfsdk:"vault"`
-	Category           types.String                                      `tfsdk:"category"`
-	Title              types.String                                      `tfsdk:"title"`
-	URL                types.String                                      `tfsdk:"url"`
-	CreatedAt          types.String                                      `tfsdk:"created_at"`
-	UpdatedAt          types.String                                      `tfsdk:"updated_at"`
-	Hostname           types.String                                      `tfsdk:"hostname"`
-	Database           types.String                                      `tfsdk:"database"`
-	Port               types.String                                      `tfsdk:"port"`
-	Type               types.String                                      `tfsdk:"type"`
-	Tags               types.List                                        `tfsdk:"tags"`
-	Username           types.String                                      `tfsdk:"username"`
-	Password           types.String                                      `tfsdk:"password"`
-	PasswordWO         types.String                                      `tfsdk:"password_wo"`
-	PasswordWOVersion  types.Int64                                       `tfsdk:"password_wo_version"`
-	NoteValue          types.String                                      `tfsdk:"note_value"`
-	NoteValueWO        types.String                                      `tfsdk:"note_value_wo"`
-	NoteValueWOVersion types.Int64                                       `tfsdk:"note_value_wo_version"`
-	SectionList        []OnePasswordItemResourceSectionListModel         `tfsdk:"section"`
-	SectionMap         map[string]OnePasswordItemResourceSectionMapModel `tfsdk:"section_map"`
-	Recipe             []PasswordRecipeModel                             `tfsdk:"password_recipe"`
+	ID                  types.String                                      `tfsdk:"id"`
+	UUID                types.String                                      `tfsdk:"uuid"`
+	Vault               types.String                                      `tfsdk:"vault"`
+	Category            types.String                                      `tfsdk:"category"`
+	Title               types.String                                      `tfsdk:"title"`
+	URL                 types.String                                      `tfsdk:"url"`
+	URLAutofillBehavior types.String                                      `tfsdk:"url_autofill_behavior"`
+	CreatedAt           types.String                                      `tfsdk:"created_at"`
+	UpdatedAt           types.String                                      `tfsdk:"updated_at"`
+	Hostname            types.String                                      `tfsdk:"hostname"`
+	Database            types.String                                      `tfsdk:"database"`
+	Port                types.String                                      `tfsdk:"port"`
+	Type                types.String                                      `tfsdk:"type"`
+	Tags                types.List                                        `tfsdk:"tags"`
+	Username            types.String                                      `tfsdk:"username"`
+	Password            types.String                                      `tfsdk:"password"`
+	PasswordWO          types.String                                      `tfsdk:"password_wo"`
+	PasswordWOVersion   types.Int64                                       `tfsdk:"password_wo_version"`
+	NoteValue           types.String                                      `tfsdk:"note_value"`
+	NoteValueWO         types.String                                      `tfsdk:"note_value_wo"`
+	NoteValueWOVersion  types.Int64                                       `tfsdk:"note_value_wo_version"`
+	SectionList         []OnePasswordItemResourceSectionListModel         `tfsdk:"section"`
+	SectionMap          map[string]OnePasswordItemResourceSectionMapModel `tfsdk:"section_map"`
+	Recipe              []PasswordRecipeModel                             `tfsdk:"password_recipe"`
 }
 
 type PasswordRecipeModel struct {
@@ -270,6 +271,16 @@ func (r *OnePasswordItemResource) Schema(ctx context.Context, req resource.Schem
 			"url": schema.StringAttribute{
 				MarkdownDescription: urlDescription,
 				Optional:            true,
+			},
+			// A default, so a behavior changed outside Terraform shows in the plan.
+			"url_autofill_behavior": schema.StringAttribute{
+				MarkdownDescription: fmt.Sprintf(enumDescription, urlAutofillBehaviorDescription, autofillBehaviors),
+				Optional:            true,
+				Computed:            true,
+				Default:             stringdefault.StaticString(strings.ToLower(string(model.AutofillBehaviorAnywhereOnWebsite))),
+				Validators: []validator.String{
+					stringvalidator.OneOf(autofillBehaviors...),
+				},
 			},
 			"created_at": schema.StringAttribute{
 				MarkdownDescription: createdAtDescription,
@@ -741,9 +752,15 @@ func modelToState(ctx context.Context, modelItem *model.Item, state *OnePassword
 
 	toStateTopLevelFields(modelItem.Fields, state)
 
+	// An item without a URL has no autofill behavior: keep the planned one, or
+	// the default when there's none (on import, or state from an older version).
+	if state.URLAutofillBehavior.IsNull() || state.URLAutofillBehavior.IsUnknown() {
+		state.URLAutofillBehavior = autofillBehaviorValue("")
+	}
 	for _, u := range modelItem.URLs {
 		if u.Primary {
 			state.URL = setStringValuePreservingEmpty(u.URL, state.URL)
+			state.URLAutofillBehavior = autofillBehaviorValue(u.AutofillBehavior)
 		}
 	}
 
@@ -768,8 +785,9 @@ func stateToModel(ctx context.Context, state OnePasswordItemResourceModel) (*mod
 		Title:   state.Title.ValueString(),
 		URLs: []model.ItemURL{
 			{
-				Primary: true,
-				URL:     state.URL.ValueString(),
+				Primary:          true,
+				URL:              state.URL.ValueString(),
+				AutofillBehavior: model.AutofillBehavior(strings.ToUpper(state.URLAutofillBehavior.ValueString())),
 			},
 		},
 	}

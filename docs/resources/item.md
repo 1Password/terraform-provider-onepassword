@@ -100,6 +100,7 @@ resource "onepassword_item" "example_with_list" {
 - `title` (String) The title of the item.
 - `type` (String) (Only applies to the database category) The type of database. One of ["db2" "filemaker" "msaccess" "mssql" "mysql" "oracle" "postgresql" "sqlite" "other"]
 - `url` (String) The primary URL for the item.
+- `url_autofill_behavior` (String) When 1Password fills this item on the primary URL's website: anywhere on the website, subdomains included; only on the URL's exact host and port; or never. Setting a value other than `anywhere_on_website` is only supported with service account or desktop app authentication, not with 1Password Connect. One of ["anywhere_on_website" "exact_domain" "never"]
 - `username` (String) Username for this item.
 
 ### Read-Only

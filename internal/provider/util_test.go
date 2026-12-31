@@ -6,6 +6,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
+
+	"github.com/1Password/terraform-provider-onepassword/v3/internal/onepassword/model"
 )
 
 func TestSetTimeValue(t *testing.T) {
@@ -32,6 +34,39 @@ func TestSetTimeValue(t *testing.T) {
 			actual := setTimeValue(test.input)
 			if !actual.Equal(test.expected) {
 				t.Errorf("setTimeValue() = %v, expected %v", actual, test.expected)
+			}
+		})
+	}
+}
+
+func TestAutofillBehaviorValue(t *testing.T) {
+	tests := map[string]struct {
+		input    model.AutofillBehavior
+		expected basetypes.StringValue
+	}{
+		"should show an unset behavior as the default": {
+			input:    "",
+			expected: types.StringValue("anywhere_on_website"),
+		},
+		"should convert anywhere on website": {
+			input:    model.AutofillBehaviorAnywhereOnWebsite,
+			expected: types.StringValue("anywhere_on_website"),
+		},
+		"should convert exact domain": {
+			input:    model.AutofillBehaviorExactDomain,
+			expected: types.StringValue("exact_domain"),
+		},
+		"should convert never": {
+			input:    model.AutofillBehaviorNever,
+			expected: types.StringValue("never"),
+		},
+	}
+
+	for description, test := range tests {
+		t.Run(description, func(t *testing.T) {
+			actual := autofillBehaviorValue(test.input)
+			if !actual.Equal(test.expected) {
+				t.Errorf("autofillBehaviorValue() = %v, expected %v", actual, test.expected)
 			}
 		})
 	}
