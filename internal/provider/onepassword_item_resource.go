@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
@@ -741,6 +742,14 @@ func modelToState(ctx context.Context, modelItem *model.Item, state *OnePassword
 
 	toStateTopLevelFields(modelItem.Fields, state)
 
+	// Empty notes can be left out of the item, so no notes field means they were cleared.
+	if !slices.ContainsFunc(modelItem.Fields, func(f model.ItemField) bool { return f.Purpose == model.FieldPurposeNotes }) {
+		state.NoteValue = setStringValuePreservingEmpty("", state.NoteValue)
+	}
+
+	if len(modelItem.URLs) == 0 {
+		state.URL = setStringValuePreservingEmpty("", state.URL)
+	}
 	for _, u := range modelItem.URLs {
 		if u.Primary {
 			state.URL = setStringValuePreservingEmpty(u.URL, state.URL)

@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	sdk "github.com/1password/onepassword-sdk-go"
+
 	"github.com/1Password/terraform-provider-onepassword/v3/internal/onepassword/model"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
@@ -1275,6 +1277,39 @@ func TestToStateSectionsAndFieldsMap(t *testing.T) {
 
 			if !reflect.DeepEqual(updatedStateSectionMap, tt.want) {
 				t.Errorf("toStateSectionsAndFieldsMap() = %+v, want %+v", updatedStateSectionMap, tt.want)
+			}
+		})
+	}
+}
+
+func TestModelToState_URLAndNoteRemovedIn1Password(t *testing.T) {
+	tests := map[string]struct {
+		prior types.String
+		want  types.String
+	}{
+		"set in state":   {prior: types.StringValue("old"), want: types.StringNull()},
+		"unset":          {prior: types.StringNull(), want: types.StringNull()},
+		"explicit empty": {prior: types.StringValue(""), want: types.StringValue("")},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			// An item with no website and empty notes, as the SDK returns it.
+			item := &model.Item{}
+			if err := item.FromSDKItemToModel(&sdk.Item{Category: sdk.ItemCategoryLogin}); err != nil {
+				t.Fatal(err)
+			}
+			state := OnePasswordItemResourceModel{URL: tt.prior, NoteValue: tt.prior, Tags: types.ListNull(types.StringType)}
+
+			if diags := modelToState(context.Background(), item, &state); diags.HasError() {
+				t.Fatal(diags)
+			}
+
+			if !state.URL.Equal(tt.want) {
+				t.Errorf("url = %s, want %s", state.URL, tt.want)
+			}
+			if !state.NoteValue.Equal(tt.want) {
+				t.Errorf("note_value = %s, want %s", state.NoteValue, tt.want)
 			}
 		})
 	}
