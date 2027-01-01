@@ -12,8 +12,18 @@ const (
 	maxRetryAttempts = 5
 )
 
+// serviceUnavailableBackoff is the wait between attempts for RetryOnServiceUnavailable.
+// It is a variable so tests can replace it.
+var serviceUnavailableBackoff = calculateServiceUnavailableBackoff
+
 // retry retries an operation when it returns a retryable error
 func retry(ctx context.Context, operation func() error, errorKeywords []string, maxAttempts int) error {
+	return retryWithBackoff(ctx, operation, errorKeywords, maxAttempts, calculateBackoff)
+}
+
+// retryWithBackoff retries an operation when it returns a retryable error,
+// waiting backoff(attempt) between attempts.
+func retryWithBackoff(ctx context.Context, operation func() error, errorKeywords []string, maxAttempts int, backoff func(attempt int) time.Duration) error {
 	var err error
 
 	for attempt := range maxAttempts {
@@ -42,8 +52,7 @@ func retry(ctx context.Context, operation func() error, errorKeywords []string, 
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			backoff := calculateBackoff(attempt)
-			time.Sleep(backoff)
+			time.Sleep(backoff(attempt))
 		}
 	}
 
@@ -60,6 +69,13 @@ func RetryOnConflict(ctx context.Context, operation func() error) error {
 // This is temporary until Connect is fixed and starts to return 409 for conflicts.
 func Retry500ForConnectDelete(ctx context.Context, operation func() error) error {
 	return retry(ctx, operation, []string{"500", "Something went wrong"}, maxRetryAttempts)
+}
+
+// RetryOnServiceUnavailable retries an operation when 1Password returns 503 Service Unavailable,
+// for example when many clients sign in at once. It waits longer between attempts than the
+// other retries, since the server needs time to recover.
+func RetryOnServiceUnavailable(ctx context.Context, operation func() error) error {
+	return retryWithBackoff(ctx, operation, []string{"503 Service Unavailable"}, maxRetryAttempts, serviceUnavailableBackoff)
 }
 
 // Retry404UntilCondition retries an operation when it returns 404 Not Found errors
@@ -92,4 +108,18 @@ func calculateBackoff(attempt int) time.Duration {
 	}
 
 	return delay
+}
+
+// calculateServiceUnavailableBackoff waits about 1s, 2s, 4s, then 8s between attempts,
+// plus up to 1s of jitter so clients that failed together don't retry together.
+func calculateServiceUnavailableBackoff(attempt int) time.Duration {
+	baseDelay := 1 * time.Second
+	maxDelay := 8 * time.Second
+
+	delay := baseDelay * time.Duration(1<<uint(attempt))
+	if delay > maxDelay {
+		delay = maxDelay
+	}
+
+	return delay + time.Duration(rand.Int63n(int64(baseDelay)))
 }
